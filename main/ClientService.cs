@@ -1,0 +1,72 @@
+﻿using System;
+using Npgsql;
+
+namespace main
+{
+    public class ClientService
+    {
+        public const int SubscriptionMonths = 12;
+
+        // findBorrower(id)
+        public Client FindByCode(string clientCode)
+        {
+            using (var conn = Db.Open())
+            using (var cmd = new NpgsqlCommand(
+                @"SELECT client_code, first_name, last_name, status, gender, contact_number, email, date_subscribed, expiration_date
+                  FROM clients WHERE client_code = @code", conn))
+            {
+                cmd.Parameters.AddWithValue("code", clientCode);
+                using (var r = cmd.ExecuteReader())
+                {
+                    if (!r.Read()) return null;
+                    return new Client
+                    {
+                        ClientCode = r.GetString(0),
+                        FirstName = r.GetString(1),
+                        LastName = r.GetString(2),
+                        Status = r.GetString(3),
+                        Gender = r.IsDBNull(4) ? null : r.GetString(4),
+                        ContactNumber = r.IsDBNull(5) ? null : r.GetString(5),
+                        Email = r.IsDBNull(6) ? null : r.GetString(6),
+                        DateSubscribed = r.GetDateTime(7),
+                        ExpirationDate = r.GetDateTime(8)
+                    };
+                }
+            }
+        }
+
+        // Register a new subscriber; returns the generated client_code
+        public string Register(Client c)
+        {
+            using (var conn = Db.Open())
+            using (var tx = conn.BeginTransaction())
+            {
+                long id;
+                using (var cmd = new NpgsqlCommand(
+                    @"INSERT INTO clients (client_code, first_name, last_name, status, date_subscribed, gender, contact_number, email, expiration_date)
+                      VALUES ('TMP', @fn, @ln, 'active', CURRENT_DATE, @g, @cn, @em, (CURRENT_DATE + (@m * INTERVAL '1 month'))::date)
+                      RETURNING client_id", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("fn", c.FirstName);
+                    cmd.Parameters.AddWithValue("ln", c.LastName);
+                    cmd.Parameters.AddWithValue("g", (object)c.Gender ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("cn", (object)c.ContactNumber ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("em", (object)c.Email ?? DBNull.Value);
+                    cmd.Parameters.AddWithValue("m", SubscriptionMonths);
+                    id = Convert.ToInt64(cmd.ExecuteScalar());
+                }
+
+                // client_code derived from the id, e.g. C0001
+                string code = "C" + id.ToString("D4");
+                using (var cmd = new NpgsqlCommand("UPDATE clients SET client_code = @code WHERE client_id = @id", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("code", code);
+                    cmd.Parameters.AddWithValue("id", id);
+                    cmd.ExecuteNonQuery();
+                }
+                tx.Commit();
+                return code;
+            }
+        }
+    }
+}
