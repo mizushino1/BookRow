@@ -162,7 +162,26 @@ ORDER BY b.title;";
             }
         }
 
-        // Adds a new genre. Returns the generated genre_code (G001 style).
+        public List<string> NextBarcodes(int count, ICollection<string> exclude)
+        {
+            long max;
+            using (var conn = Db.Open())
+            using (var cmd = new NpgsqlCommand(
+                "SELECT COALESCE(MAX(barcode::bigint), 1000000) FROM copies WHERE barcode ~ '^[0-9]{1,15}$'", conn))
+                max = Convert.ToInt64(cmd.ExecuteScalar());
+
+            var list = new List<string>();
+            long next = max;
+            while (list.Count < count)
+            {
+                next++;
+                string s = next.ToString();
+                if (exclude != null && exclude.Contains(s)) continue;
+                list.Add(s);
+            }
+            return list;
+        }
+
         public string AddGenre(string name)
         {
             name = (name ?? "").Trim();
