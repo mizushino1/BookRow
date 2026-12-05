@@ -10,8 +10,11 @@ namespace main
     {
         public event Action<string> BookRegistered;
 
+        private const int HeightCompact = 1165;   // scroll height with the custom-barcodes box hidden
+        private const int HeightExpanded = 1320;  // ...and shown
+
         private readonly BookService _books = new BookService();
-        private InputBox txtCode, txtTitle, txtSubtitle, txtPublisher, txtYear, txtEdition, txtLanguage, txtAuthors, txtShelf;
+        private InputBox txtCode, txtTitle, txtSubtitle, txtPublisher, txtYear, txtEdition, txtLanguage, txtAuthors, txtShelf, txtAutoCopies;
         private TextBox txtBarcodes;
         private CheckedListBox clbGenres;
         private InputBox txtNewGenre;
@@ -23,7 +26,7 @@ namespace main
             BackColor = Theme.Bg;
             Font = Theme.Base;
             AutoScroll = true;
-            AutoScrollMinSize = new Size(900, 960);
+            AutoScrollMinSize = new Size(900, HeightCompact);
 
             var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Padding = new Padding(0, 28, 0, 28) };
             outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
@@ -34,7 +37,7 @@ namespace main
             var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(36, 32, 36, 28) };
             outer.Controls.Add(card, 1, 0);
 
-            const int rowCount = 24;
+            const int rowCount = 26;
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = rowCount };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
@@ -48,7 +51,8 @@ namespace main
             txtEdition = Field("e.g. 1st");
             txtLanguage = Field("e.g. English");
             txtAuthors = Field("Comma-separated, e.g. Robert Martin, Jane Doe");
-            txtShelf = Field("e.g. B-2 (applied to all copies below)");
+            txtAutoCopies = Field("e.g. 3"); txtAutoCopies.MaxLength = 3;
+            txtShelf = Field("e.g. B-2");
 
             txtCode.Margin = new Padding(0, 0, 0, 4);
             txtTitle.Margin = new Padding(0, 0, 0, 4);
@@ -56,7 +60,7 @@ namespace main
             txtPublisher.Margin = new Padding(0, 0, 8, 4); txtYear.Margin = new Padding(8, 0, 0, 4);
             txtEdition.Margin = new Padding(0, 0, 8, 4); txtLanguage.Margin = new Padding(8, 0, 0, 4);
             txtAuthors.Margin = new Padding(0, 0, 0, 4);
-            txtShelf.Margin = new Padding(0, 0, 0, 4);
+            txtAutoCopies.Margin = new Padding(0, 0, 8, 4); txtShelf.Margin = new Padding(8, 0, 0, 4);
 
             clbGenres = new CheckedListBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 110, Font = Theme.Base, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 0, 0, 4) };
             foreach (var g in _books.GetGenres()) clbGenres.Items.Add(new GenreItem(g.Key, g.Value));
@@ -72,6 +76,10 @@ namespace main
             genreRow.Controls.Add(txtNewGenre);
             genreRow.Controls.Add(btnGenre);
 
+            // Copies: barcodes are generated automatically; the manual box is tucked away behind a link.
+            var copiesHint = new Label { Text = "Each copy gets its own barcode (e.g. 1000021) that is scanned at checkout.", Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(2, 2, 0, 6) };
+
+            var capBarcodes = Theme.Caption("Your own barcodes");
             txtBarcodes = new TextBox
             {
                 Anchor = AnchorStyles.Left | AnchorStyles.Right,
@@ -79,9 +87,21 @@ namespace main
                 Height = 90,
                 Font = Theme.Base,
                 BorderStyle = BorderStyle.FixedSingle,
-                Margin = new Padding(0, 0, 0, 4)
+                Margin = new Padding(0, 0, 0, 4),
+                Visible = false
             };
-            var barcodeHint = new Label { Text = "Optional: one barcode per line (scan or type) to add copies right away.", Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(2, 2, 0, 10) };
+            var barcodeHint = new Label { Text = "One barcode per line (scan or type). These are added on top of any generated copies.", Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(2, 2, 0, 10), Visible = false };
+            capBarcodes.Visible = false;
+
+            var indigo = Color.FromArgb(79, 70, 229);
+            var linkOwn = new LinkLabel { Text = "Use my own barcodes instead", Font = Theme.Small, AutoSize = true, LinkColor = indigo, ActiveLinkColor = indigo, Margin = new Padding(2, 4, 0, 10) };
+            linkOwn.LinkClicked += delegate
+            {
+                bool show = !txtBarcodes.Visible;
+                capBarcodes.Visible = txtBarcodes.Visible = barcodeHint.Visible = show;
+                linkOwn.Text = show ? "Hide my own barcodes" : "Use my own barcodes instead";
+                AutoScrollMinSize = new Size(900, show ? HeightExpanded : HeightCompact);
+            };
 
             var btn = new RButton("Add book to catalog", BtnKind.Primary) { Anchor = AnchorStyles.Left, MinimumSize = new Size(220, 50), Margin = new Padding(0, 10, 0, 0) };
             btn.Click += BtnAdd_Click;
@@ -105,9 +125,11 @@ namespace main
             Put(t, Theme.Caption("Genres"), 0, row++, 2);
             Put(t, clbGenres, 0, row++, 2);
             Put(t, genreRow, 0, row++, 2);
-            Put(t, Theme.Caption("Shelf location"), 0, row++, 2);
-            Put(t, txtShelf, 0, row++, 2);
-            Put(t, Theme.Caption("Copy barcodes"), 0, row++, 2);
+            Put(t, Theme.Caption("Number of copies"), 0, row, 1); Put(t, Theme.Caption("Shelf location"), 1, row++, 1);
+            Put(t, txtAutoCopies, 0, row, 1); Put(t, txtShelf, 1, row++, 1);
+            Put(t, copiesHint, 0, row++, 2);
+            Put(t, linkOwn, 0, row++, 2);
+            Put(t, capBarcodes, 0, row++, 2);
             Put(t, txtBarcodes, 0, row++, 2);
             Put(t, barcodeHint, 0, row++, 2);
             Put(t, btn, 0, row++, 2);
@@ -169,6 +191,13 @@ namespace main
                 year = y;
             }
 
+            int autoCopies = 0;
+            if (txtAutoCopies.Text.Trim().Length > 0)
+            {
+                if (!int.TryParse(txtAutoCopies.Text.Trim(), out autoCopies) || autoCopies < 0 || autoCopies > 100)
+                { lblResult.ShowMessage("Number of copies must be a number from 0 to 100.", false); return; }
+            }
+
             var authorNames = new List<string>();
             foreach (var part in txtAuthors.Text.Split(',')) if (!string.IsNullOrWhiteSpace(part)) authorNames.Add(part.Trim());
 
@@ -181,10 +210,14 @@ namespace main
 
             try
             {
+                // Generated barcodes continue from the highest numeric barcode already in the database.
+                if (autoCopies > 0) barcodes.AddRange(_books.NextBarcodes(autoCopies, barcodes));
+
+                string savedTitle = txtTitle.Text.Trim();
                 string saved = _books.RegisterBook(new Book
                 {
                     Code = txtCode.Text,
-                    Title = txtTitle.Text.Trim(),
+                    Title = savedTitle,
                     Subtitle = txtSubtitle.Text.Trim().Length == 0 ? null : txtSubtitle.Text.Trim(),
                     Publisher = txtPublisher.Text.Trim().Length == 0 ? null : txtPublisher.Text.Trim(),
                     PublishedYear = year,
@@ -192,14 +225,22 @@ namespace main
                     Language = txtLanguage.Text.Trim().Length == 0 ? null : txtLanguage.Text.Trim()
                 }, authorNames, genreCodes, barcodes, txtShelf.Text.Trim().Length == 0 ? null : txtShelf.Text.Trim());
 
-                lblResult.ShowMessage("Added \"" + txtTitle.Text.Trim() + "\".  Book code: " + saved +
+                lblResult.ShowMessage("Added \"" + savedTitle + "\".  Book code: " + saved +
                     (barcodes.Count > 0 ? "   (" + barcodes.Count + " cop" + (barcodes.Count == 1 ? "y" : "ies") + " added)" : ""), true);
 
                 txtCode.Clear(); txtTitle.Clear(); txtSubtitle.Clear(); txtPublisher.Clear();
                 txtYear.Clear(); txtEdition.Clear(); txtLanguage.Clear(); txtAuthors.Clear();
-                txtShelf.Clear(); txtBarcodes.Clear();
+                txtShelf.Clear(); txtBarcodes.Clear(); txtAutoCopies.Clear();
                 for (int i = 0; i < clbGenres.Items.Count; i++) clbGenres.SetItemChecked(i, false);
                 txtTitle.Focus();
+
+                if (barcodes.Count > 0 && MessageBox.Show(this,
+                        "Show barcode labels for the " + barcodes.Count + " new cop" + (barcodes.Count == 1 ? "y" : "ies") + "?",
+                        "Barcode labels", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    using (var f = new BarcodeLabelForm(savedTitle, barcodes)) f.ShowDialog(this);
+                }
+
                 if (BookRegistered != null) BookRegistered(saved);
             }
             catch (InvalidOperationException ex) { lblResult.ShowMessage(ex.Message, false); }

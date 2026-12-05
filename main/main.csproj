@@ -84,6 +84,7 @@
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="AuthService.cs" />
+    <Compile Include="Barcode.cs" />
     <Compile Include="BookService.cs" />
     <Compile Include="CirculationController.cs" />
     <Compile Include="CirculationView.cs">
