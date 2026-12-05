@@ -7,7 +7,6 @@ namespace main
     {
         public const int SubscriptionMonths = 12;
 
-        // findBorrower(id)
         public Client FindByCode(string clientCode)
         {
             using (var conn = Db.Open())
@@ -35,18 +34,25 @@ namespace main
             }
         }
 
-        // Register a new subscriber; returns the generated client_code
+        // Registers a subscriber. If c.ClientCode is filled in (scanned or typed by hand) it is used as the
+        // client code; if it is blank, a code like C0007 is generated automatically.
         public string Register(Client c)
         {
+            string wanted = string.IsNullOrWhiteSpace(c.ClientCode) ? null : c.ClientCode.Trim().ToUpperInvariant();
+
             using (var conn = Db.Open())
             using (var tx = conn.BeginTransaction())
             {
+                if (wanted != null && CodeExists(conn, tx, wanted))
+                    throw new InvalidOperationException("Client code " + wanted + " is already registered.");
+
                 long id;
                 using (var cmd = new NpgsqlCommand(
                     @"INSERT INTO clients (client_code, first_name, last_name, status, date_subscribed, gender, contact_number, email, expiration_date)
-                      VALUES ('TMP', @fn, @ln, 'active', CURRENT_DATE, @g, @cn, @em, (CURRENT_DATE + (@m * INTERVAL '1 month'))::date)
+                      VALUES (@code, @fn, @ln, 'active', CURRENT_DATE, @g, @cn, @em, (CURRENT_DATE + (@m * INTERVAL '1 month'))::date)
                       RETURNING client_id", conn, tx))
                 {
+                    cmd.Parameters.AddWithValue("code", wanted ?? ("T" + Guid.NewGuid().ToString("N").Substring(0, 12)));
                     cmd.Parameters.AddWithValue("fn", c.FirstName);
                     cmd.Parameters.AddWithValue("ln", c.LastName);
                     cmd.Parameters.AddWithValue("g", (object)c.Gender ?? DBNull.Value);
@@ -56,16 +62,31 @@ namespace main
                     id = Convert.ToInt64(cmd.ExecuteScalar());
                 }
 
-                // client_code derived from the id, e.g. C0001
-                string code = "C" + id.ToString("D4");
-                using (var cmd = new NpgsqlCommand("UPDATE clients SET client_code = @code WHERE client_id = @id", conn, tx))
+                string code = wanted;
+                if (code == null)
                 {
-                    cmd.Parameters.AddWithValue("code", code);
-                    cmd.Parameters.AddWithValue("id", id);
-                    cmd.ExecuteNonQuery();
+                    long n = id;
+                    code = "C" + n.ToString("D4");
+                    while (CodeExists(conn, tx, code)) { n++; code = "C" + n.ToString("D4"); }
+
+                    using (var cmd = new NpgsqlCommand("UPDATE clients SET client_code = @code WHERE client_id = @id", conn, tx))
+                    {
+                        cmd.Parameters.AddWithValue("code", code);
+                        cmd.Parameters.AddWithValue("id", id);
+                        cmd.ExecuteNonQuery();
+                    }
                 }
                 tx.Commit();
                 return code;
+            }
+        }
+
+        private static bool CodeExists(NpgsqlConnection conn, NpgsqlTransaction tx, string code)
+        {
+            using (var cmd = new NpgsqlCommand("SELECT 1 FROM clients WHERE client_code = @c", conn, tx))
+            {
+                cmd.Parameters.AddWithValue("c", code);
+                return cmd.ExecuteScalar() != null;
             }
         }
     }
