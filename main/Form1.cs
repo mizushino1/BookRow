@@ -22,6 +22,7 @@ namespace main
         private Account _account;
         private Control _active;
         private readonly List<KeyValuePair<RButton, Control>> _tabs = new List<KeyValuePair<RButton, Control>>();
+        private AddBookView addBookView;
 
         public Form1()
         {
@@ -99,8 +100,9 @@ namespace main
             registerView = new RegisterView();
             circView = new CirculationView();
             adminView = new AdminHomeView();
+            addBookView = new AddBookView();
 
-            foreach (Control v in new Control[] { searchView, loginView, registerView, circView, adminView })
+            foreach (Control v in new Control[] { searchView, loginView, registerView, circView, adminView, addBookView })
             {
                 v.Visible = false;
                 content.Controls.Add(v);
@@ -109,6 +111,7 @@ namespace main
             loginView.LoggedIn += OnLoggedIn;
             registerView.ClientRegistered += code => circView.SetClientCode(code);
             circView.LoanChanged += delegate { searchView.RunSearch(); };
+            addBookView.BookRegistered += code => searchView.RunSearch();
         }
 
         // ---------- Tabs ----------
@@ -125,6 +128,7 @@ namespace main
             else
             {
                 AddTab("Register client", registerView);
+                AddTab("Add book", addBookView);
                 AddTab("Circulation", circView);
                 if (_account.IsAdmin) AddTab("Admin", adminView);
             }
@@ -166,28 +170,6 @@ namespace main
             userPanel.Visible = false;
             RebuildNav();
             ShowView(loginView);
-        }
-    }
-
-    // Placeholder for the admin features (add books/copies, manage accounts, reports)
-    public class AdminHomeView : UserControl
-    {
-        public AdminHomeView()
-        {
-            Dock = DockStyle.Fill;
-            BackColor = Theme.Bg;
-            Font = Theme.Base;
-
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1, Padding = new Padding(32, 28, 32, 28) };
-            var card = new Card { Dock = DockStyle.Top, Height = 170, Padding = new Padding(32) };
-            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            t.Controls.Add(Theme.HeadingLabel("Admin tools"), 0, 0);
-            t.Controls.Add(Theme.MutedLabel("Coming next: add books and copies, manage accounts, generate reports."), 0, 1);
-            card.Controls.Add(t);
-            root.Controls.Add(card, 0, 0);
-            Controls.Add(root);
         }
     }
 }

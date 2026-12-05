@@ -1,6 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using Npgsql;
+using System;
+using System.Collections.Generic;
 using System.Data;
-using Npgsql;
 
 namespace main
 {
@@ -66,6 +67,142 @@ ORDER BY b.title;";
             using (var r = cmd.ExecuteReader())
                 while (r.Read()) list.Add(r.GetString(0));
             return list;
+        }
+
+        // Registers a new book, its authors (created if new), its genres, and optional copies.
+        // Returns the book_code actually saved (auto-generated like B0007 if b.Code is blank).
+        public string RegisterBook(Book b, List<string> authorNames, List<string> genreCodes, List<string> barcodes, string shelfLocation)
+        {
+            string wanted = string.IsNullOrWhiteSpace(b.Code) ? null : b.Code.Trim().ToUpperInvariant();
+
+            using (var conn = Db.Open())
+            using (var tx = conn.BeginTransaction())
+            {
+                if (wanted != null && BookCodeExists(conn, tx, wanted))
+                    throw new InvalidOperationException("Book code " + wanted + " already exists.");
+
+                long bookId;
+                using (var cmd = new NpgsqlCommand(
+                    @"INSERT INTO books (book_code, title, subtitle, publisher, published_year, edition, language)
+                      VALUES (@code, @t, @sub, @pub, @yr, @ed, @lang) RETURNING book_id", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("code", wanted ?? ("T" + Guid.NewGuid().ToString("N").Substring(0, 12)));
+                    cmd.Parameters.AddWithValue("t", b.Title);
+                    cmd.Parameters.AddWithValue("sub", (object)b.Subtitle ?? System.DBNull.Value);
+                    cmd.Parameters.AddWithValue("pub", (object)b.Publisher ?? System.DBNull.Value);
+                    cmd.Parameters.AddWithValue("yr", b.PublishedYear.HasValue ? (object)b.PublishedYear.Value : System.DBNull.Value);
+                    cmd.Parameters.AddWithValue("ed", (object)b.Edition ?? System.DBNull.Value);
+                    cmd.Parameters.AddWithValue("lang", (object)b.Language ?? System.DBNull.Value);
+                    bookId = Convert.ToInt64(cmd.ExecuteScalar());
+                }
+
+                string code = wanted;
+                if (code == null)
+                {
+                    long n = bookId;
+                    code = "B" + n.ToString("D4");
+                    while (BookCodeExists(conn, tx, code)) { n++; code = "B" + n.ToString("D4"); }
+                    using (var cmd = new NpgsqlCommand("UPDATE books SET book_code = @code WHERE book_id = @id", conn, tx))
+                    {
+                        cmd.Parameters.AddWithValue("code", code);
+                        cmd.Parameters.AddWithValue("id", bookId);
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+
+                if (authorNames != null)
+                    foreach (var raw in authorNames)
+                    {
+                        var name = raw == null ? "" : raw.Trim();
+                        if (name.Length == 0) continue;
+                        string authorCode = FindOrCreateAuthor(conn, tx, name);
+                        using (var cmd = new NpgsqlCommand(
+                            "INSERT INTO book_authors (book_code, author_code) VALUES (@b, @a) ON CONFLICT (book_code, author_code) DO NOTHING", conn, tx))
+                        {
+                            cmd.Parameters.AddWithValue("b", code);
+                            cmd.Parameters.AddWithValue("a", authorCode);
+                            cmd.ExecuteNonQuery();
+                        }
+                    }
+
+                if (genreCodes != null)
+                    foreach (var g in genreCodes)
+                    {
+                        if (string.IsNullOrWhiteSpace(g)) continue;
+                        using (var cmd = new NpgsqlCommand(
+                            "INSERT INTO book_genres (book_code, genre_code) VALUES (@b, @g) ON CONFLICT (book_code, genre_code) DO NOTHING", conn, tx))
+                        {
+                            cmd.Parameters.AddWithValue("b", code);
+                            cmd.Parameters.AddWithValue("g", g);
+                            cmd.ExecuteNonQuery();
+                        }
+                    }
+
+                if (barcodes != null)
+                    foreach (var raw in barcodes)
+                    {
+                        var bar = raw == null ? "" : raw.Trim();
+                        if (bar.Length == 0) continue;
+                        using (var cmd = new NpgsqlCommand(
+                            "INSERT INTO copies (barcode, book_code, shelf_location, status) VALUES (@bc, @book, @shelf, 'available')", conn, tx))
+                        {
+                            cmd.Parameters.AddWithValue("bc", bar);
+                            cmd.Parameters.AddWithValue("book", code);
+                            cmd.Parameters.AddWithValue("shelf", (object)shelfLocation ?? System.DBNull.Value);
+                            try { cmd.ExecuteNonQuery(); }
+                            catch (PostgresException ex) when (ex.SqlState == "23505")
+                            {
+                                throw new InvalidOperationException("Barcode " + bar + " is already in use.");
+                            }
+                        }
+                    }
+
+                tx.Commit();
+                return code;
+            }
+        }
+
+        private static bool BookCodeExists(NpgsqlConnection conn, NpgsqlTransaction tx, string code)
+        {
+            using (var cmd = new NpgsqlCommand("SELECT 1 FROM books WHERE book_code = @c", conn, tx))
+            {
+                cmd.Parameters.AddWithValue("c", code);
+                return cmd.ExecuteScalar() != null;
+            }
+        }
+
+        private static string FindOrCreateAuthor(NpgsqlConnection conn, NpgsqlTransaction tx, string fullName)
+        {
+            string first = fullName, last = "";
+            int sp = fullName.LastIndexOf(' ');
+            if (sp > 0) { first = fullName.Substring(0, sp).Trim(); last = fullName.Substring(sp + 1).Trim(); }
+
+            using (var cmd = new NpgsqlCommand(
+                "SELECT author_code FROM authors WHERE lower(first_name) = lower(@f) AND lower(last_name) = lower(@l)", conn, tx))
+            {
+                cmd.Parameters.AddWithValue("f", first);
+                cmd.Parameters.AddWithValue("l", last);
+                var existing = cmd.ExecuteScalar();
+                if (existing != null) return existing.ToString();
+            }
+
+            long authorId;
+            using (var cmd = new NpgsqlCommand(
+                "INSERT INTO authors (author_code, first_name, last_name) VALUES (@code, @f, @l) RETURNING author_id", conn, tx))
+            {
+                cmd.Parameters.AddWithValue("code", "T" + Guid.NewGuid().ToString("N").Substring(0, 12));
+                cmd.Parameters.AddWithValue("f", first);
+                cmd.Parameters.AddWithValue("l", last);
+                authorId = Convert.ToInt64(cmd.ExecuteScalar());
+            }
+            string authorCode = "A" + authorId.ToString("D4");
+            using (var cmd = new NpgsqlCommand("UPDATE authors SET author_code = @code WHERE author_id = @id", conn, tx))
+            {
+                cmd.Parameters.AddWithValue("code", authorCode);
+                cmd.Parameters.AddWithValue("id", authorId);
+                cmd.ExecuteNonQuery();
+            }
+            return authorCode;
         }
     }
 }

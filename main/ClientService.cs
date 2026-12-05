@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Data;
 using Npgsql;
 
 namespace main
@@ -87,6 +88,33 @@ namespace main
             {
                 cmd.Parameters.AddWithValue("c", code);
                 return cmd.ExecuteScalar() != null;
+            }
+        }
+
+        // For the admin clients list
+        public DataTable SearchClients(string keyword, string status)
+        {
+            const string sql = @"
+SELECT client_code AS ""Code"", first_name AS ""First name"", last_name AS ""Last name"",
+       status AS ""Status"", gender AS ""Gender"", contact_number AS ""Contact"", email AS ""Email"",
+       date_subscribed AS ""Subscribed"", expiration_date AS ""Expires""
+FROM clients
+WHERE (@kw::text IS NULL OR first_name ILIKE @kwp::text OR last_name ILIKE @kwp::text
+       OR client_code ILIKE @kwp::text OR email ILIKE @kwp::text)
+  AND (@status::text IS NULL OR status = @status::text)
+ORDER BY last_name, first_name;";
+
+            var kw = string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim();
+            using (var conn = Db.Open())
+            using (var cmd = new NpgsqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("kw", (object)kw ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("kwp", kw == null ? (object)DBNull.Value : "%" + kw + "%");
+                cmd.Parameters.AddWithValue("status", string.IsNullOrEmpty(status) ? (object)DBNull.Value : status);
+
+                var dt = new DataTable();
+                using (var da = new NpgsqlDataAdapter(cmd)) da.Fill(dt);
+                return dt;
             }
         }
     }

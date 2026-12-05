@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Data;
 using System.Security.Cryptography;
 using Npgsql;
 
@@ -11,6 +12,8 @@ namespace main
         public string Role { get; set; }
         public bool IsAdmin { get { return Role == "admin"; } }
     }
+
+
 
     public static class AuthService
     {
@@ -67,6 +70,30 @@ namespace main
         {
             using (var kdf = new Rfc2898DeriveBytes(password, salt, iterations, HashAlgorithmName.SHA256))
                 return kdf.GetBytes(32);
+        }
+
+        // For the admin accounts list — never returns the password hash
+        public static DataTable SearchAccounts(string keyword, string role)
+        {
+            const string sql = @"
+SELECT account_id AS ""ID"", username AS ""Username"", role AS ""Role""
+FROM accounts
+WHERE (@kw::text IS NULL OR username ILIKE @kwp::text)
+  AND (@role::text IS NULL OR role = @role::text)
+ORDER BY username;";
+
+            var kw = string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim();
+            using (var conn = Db.Open())
+            using (var cmd = new NpgsqlCommand(sql, conn))
+            {
+                cmd.Parameters.AddWithValue("kw", (object)kw ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("kwp", kw == null ? (object)DBNull.Value : "%" + kw + "%");
+                cmd.Parameters.AddWithValue("role", string.IsNullOrEmpty(role) ? (object)DBNull.Value : role);
+
+                var dt = new DataTable();
+                using (var da = new NpgsqlDataAdapter(cmd)) da.Fill(dt);
+                return dt;
+            }
         }
     }
 }

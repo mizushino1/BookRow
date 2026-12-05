@@ -77,6 +77,12 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="AddBookView.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="AdminHomeView.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="AuthService.cs" />
     <Compile Include="BookService.cs" />
     <Compile Include="CirculationController.cs" />

@@ -37,4 +37,15 @@ namespace main
         public static OperationResult Ok(string msg) { return new OperationResult { Success = true, Message = msg }; }
         public static OperationResult Fail(string msg) { return new OperationResult { Success = false, Message = msg }; }
     }
+
+    public class Book
+    {
+        public string Code { get; set; }
+        public string Title { get; set; }
+        public string Subtitle { get; set; }
+        public string Publisher { get; set; }
+        public int? PublishedYear { get; set; }
+        public string Edition { get; set; }
+        public string Language { get; set; }
+    }
 }
