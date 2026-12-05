@@ -14,6 +14,7 @@ namespace main
         private InputBox txtCode, txtTitle, txtSubtitle, txtPublisher, txtYear, txtEdition, txtLanguage, txtAuthors, txtShelf;
         private TextBox txtBarcodes;
         private CheckedListBox clbGenres;
+        private InputBox txtNewGenre;
         private AlertLabel lblResult;
 
         public AddBookView()
@@ -22,7 +23,7 @@ namespace main
             BackColor = Theme.Bg;
             Font = Theme.Base;
             AutoScroll = true;
-            AutoScrollMinSize = new Size(900, 900);
+            AutoScrollMinSize = new Size(900, 960);
 
             var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Padding = new Padding(0, 28, 0, 28) };
             outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
@@ -33,10 +34,11 @@ namespace main
             var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(36, 32, 36, 28) };
             outer.Controls.Add(card, 1, 0);
 
-            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 20 };
+            const int rowCount = 24;
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = rowCount };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            for (int i = 0; i < 20; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int i = 0; i < rowCount; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             txtCode = Field("Leave blank to auto-generate (e.g. B0007)");
             txtTitle = Field("e.g. Clean Code");
@@ -58,6 +60,17 @@ namespace main
 
             clbGenres = new CheckedListBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 110, Font = Theme.Base, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 0, 0, 4) };
             foreach (var g in _books.GetGenres()) clbGenres.Items.Add(new GenreItem(g.Key, g.Value));
+
+            // "Add a new genre" row: text box + button, sits right under the genre checklist
+            txtNewGenre = Field("New genre name");
+            txtNewGenre.Anchor = AnchorStyles.Left;
+            txtNewGenre.Width = 300;
+            txtNewGenre.Margin = new Padding(0, 0, 8, 0);
+            var btnGenre = new RButton("Add genre", BtnKind.Primary) { MinimumSize = new Size(120, 40), Margin = new Padding(0) };
+            btnGenre.Click += BtnAddGenre_Click;
+            var genreRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 10) };
+            genreRow.Controls.Add(txtNewGenre);
+            genreRow.Controls.Add(btnGenre);
 
             txtBarcodes = new TextBox
             {
@@ -91,6 +104,7 @@ namespace main
             Put(t, txtAuthors, 0, row++, 2);
             Put(t, Theme.Caption("Genres"), 0, row++, 2);
             Put(t, clbGenres, 0, row++, 2);
+            Put(t, genreRow, 0, row++, 2);
             Put(t, Theme.Caption("Shelf location"), 0, row++, 2);
             Put(t, txtShelf, 0, row++, 2);
             Put(t, Theme.Caption("Copy barcodes"), 0, row++, 2);
@@ -121,6 +135,23 @@ namespace main
         {
             t.Controls.Add(c, col, row);
             if (span > 1) t.SetColumnSpan(c, span);
+        }
+
+        private void BtnAddGenre_Click(object sender, EventArgs e)
+        {
+            lblResult.Clear();
+            try
+            {
+                string name = txtNewGenre.Text.Trim();
+                string code = _books.AddGenre(name);
+                int idx = clbGenres.Items.Add(new GenreItem(code, name));
+                clbGenres.SetItemChecked(idx, true);
+                clbGenres.TopIndex = idx;
+                txtNewGenre.Clear();
+                lblResult.ShowMessage("Genre \"" + name + "\" added (" + code + ").", true);
+            }
+            catch (InvalidOperationException ex) { lblResult.ShowMessage(ex.Message, false); }
+            catch (Exception ex) { lblResult.ShowMessage("Could not add genre: " + ex.Message, false); }
         }
 
         private void BtnAdd_Click(object sender, EventArgs e)

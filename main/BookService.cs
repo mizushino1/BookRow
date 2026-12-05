@@ -162,8 +162,58 @@ ORDER BY b.title;";
             }
         }
 
+        // Adds a new genre. Returns the generated genre_code (G001 style).
+        public string AddGenre(string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) throw new InvalidOperationException("Genre name is required.");
+
+            using (var conn = Db.Open())
+            using (var tx = conn.BeginTransaction())
+            {
+                using (var cmd = new NpgsqlCommand("SELECT 1 FROM genres WHERE lower(genre_name) = lower(@n)", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("n", name);
+                    if (cmd.ExecuteScalar() != null)
+                        throw new InvalidOperationException("Genre \"" + name + "\" already exists.");
+                }
+
+                long id;
+                using (var cmd = new NpgsqlCommand(
+                    "INSERT INTO genres (genre_code, genre_name) VALUES (@c, @n) RETURNING genre_id", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("c", "T" + Guid.NewGuid().ToString("N").Substring(0, 12));
+                    cmd.Parameters.AddWithValue("n", name);
+                    id = Convert.ToInt64(cmd.ExecuteScalar());
+                }
+
+                long n = id;
+                string code = "G" + n.ToString("D3");
+                while (true)
+                {
+                    using (var cmd = new NpgsqlCommand("SELECT 1 FROM genres WHERE genre_code = @c", conn, tx))
+                    {
+                        cmd.Parameters.AddWithValue("c", code);
+                        if (cmd.ExecuteScalar() == null) break;
+                    }
+                    n++; code = "G" + n.ToString("D3");
+                }
+
+                using (var cmd = new NpgsqlCommand("UPDATE genres SET genre_code = @c WHERE genre_id = @id", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("c", code);
+                    cmd.Parameters.AddWithValue("id", id);
+                    cmd.ExecuteNonQuery();
+                }
+
+                tx.Commit();
+                return code;
+            }
+        }
+
         private static bool BookCodeExists(NpgsqlConnection conn, NpgsqlTransaction tx, string code)
         {
+
             using (var cmd = new NpgsqlCommand("SELECT 1 FROM books WHERE book_code = @c", conn, tx))
             {
                 cmd.Parameters.AddWithValue("c", code);
