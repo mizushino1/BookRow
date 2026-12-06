@@ -224,6 +224,7 @@ namespace main
                 AddLog(r.Success, _client.FullName + ": " + r.Message + "  [" + barcode + "]");
                 txtBarcode.Clear();
                 txtBarcode.Focus();
+                if (r.Success) ShowReceipt(barcode, false, 0m);
                 if (r.Success && LoanChanged != null) LoanChanged();
             }
             catch (Exception ex) { MessageBox.Show("Checkout failed: " + ex.Message, "BookRow"); }
@@ -239,11 +240,22 @@ namespace main
                 AddLog(r.Success, r.Message + "  [" + barcode + "]");
                 txtBarcode.Clear();
                 txtBarcode.Focus();
-                if (r.FineAmount > 0)
-                    MessageBox.Show("This book is overdue.\n\nFine to collect: " + r.FineAmount.ToString("N2"), "Request fine payment", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (r.Success) ShowReceipt(barcode, true, r.FineAmount);   // the receipt also shows any fine due
                 if (r.Success && LoanChanged != null) LoanChanged();
             }
             catch (Exception ex) { MessageBox.Show("Return failed: " + ex.Message, "BookRow"); }
+        }
+
+        // Opens the printable receipt for the loan that was just created or closed.
+        private void ShowReceipt(string barcode, bool isReturn, decimal fine)
+        {
+            try
+            {
+                var data = new ReceiptService().Build(barcode, AccountId, isReturn, fine);
+                if (data == null) return;
+                using (var f = new ReceiptForm(data)) f.ShowDialog(this);
+            }
+            catch (Exception ex) { MessageBox.Show("Could not show the receipt: " + ex.Message, "BookRow"); }
         }
 
         private void AddLog(bool ok, string message)
