@@ -11,6 +11,9 @@ namespace main
         // Set by Form1: admins get edit/delete buttons in the book details window.
         public bool IsAdmin { get; set; }
 
+        // Set by Form1: true while a librarian or admin is logged in (shows the barcode buttons in the details window).
+        public bool IsStaff { get; set; }
+
         private readonly BookService _books = new BookService();
         private InputBox txtKeyword, txtYear;
         private SelectBox cboGenre, cboLanguage;
@@ -155,7 +158,7 @@ namespace main
                     RunSearch();
                     return;
                 }
-                using (var f = new BookDetailsForm(details, IsAdmin))
+                using (var f = new BookDetailsForm(details, IsAdmin, IsStaff || IsAdmin))
                 {
                     f.ShowDialog(FindForm());
                     if (f.Changed) RunSearch();

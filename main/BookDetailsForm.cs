@@ -22,16 +22,20 @@ namespace main
     {
         private readonly BookService _books = new BookService();
         private readonly bool _admin;
+        private readonly bool _staff;   // librarian or admin: may view / print copy barcodes
         private BookDetails _d;
         private DataGridView _grid;
 
         // True when an admin changed or deleted something, so the search list should refresh.
         public bool Changed { get; private set; }
 
-        public BookDetailsForm(BookDetails d, bool isAdmin)
+        public BookDetailsForm(BookDetails d, bool isAdmin) : this(d, isAdmin, isAdmin) { }
+
+        public BookDetailsForm(BookDetails d, bool isAdmin, bool isStaff)
         {
             _d = d;
             _admin = isAdmin;
+            _staff = isStaff || isAdmin;
 
             Text = "Book details";
             StartPosition = FormStartPosition.CenterParent;
@@ -167,6 +171,18 @@ namespace main
             catch (Exception ex) { MessageBox.Show(this, "Delete failed: " + ex.Message, "BookRow"); }
         }
 
+        // Opens the barcode label window (with its Print button) for one copy.
+        private void ShowBarcodeLabel(string barcode)
+        {
+            if (string.IsNullOrWhiteSpace(barcode)) return;
+            try
+            {
+                using (var f = new BarcodeLabelForm(_d.Book.Title, new List<string> { barcode.Trim() }))
+                    f.ShowDialog(this);
+            }
+            catch (Exception ex) { MessageBox.Show(this, "Could not show the barcode: " + ex.Message, "BookRow"); }
+        }
+
         // ---------------------------------------------------------- layout
         private static string Show(string s) { return string.IsNullOrWhiteSpace(s) ? "—" : s; }
 
@@ -247,7 +263,10 @@ namespace main
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             t.Controls.Add(Theme.HeadingLabel("Copies"), 0, 0);
-            t.Controls.Add(Theme.MutedLabel(_admin ? "Each copy has its own barcode and status. Double-click a copy to edit it." : "Each copy has its own barcode and status."), 0, 1);
+            string note = "Each copy has its own barcode and status.";
+            if (_admin) note += " Double-click a copy to edit it.";
+            if (_staff) note += " Use \"View / print\" to open its barcode label.";
+            t.Controls.Add(Theme.MutedLabel(note), 0, 1);
 
             if (_admin)
             {
@@ -291,7 +310,32 @@ namespace main
                     e.CellStyle.ForeColor = v == "available" ? Theme.Success : (v == "borrowed" ? Theme.Danger : Theme.Muted);
                     e.CellStyle.Font = Theme.Semibold;
                 };
-                if (_admin) grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) EditCopy(); };
+                if (_staff)
+                {
+                    // One button per copy, only for logged-in staff: opens that copy's barcode label (view + print).
+                    var btnCol = new DataGridViewButtonColumn
+                    {
+                        Name = "BarcodeLabel",
+                        HeaderText = "Barcode label",
+                        Text = "View / print",
+                        UseColumnTextForButtonValue = true,
+                        FlatStyle = FlatStyle.Flat,
+                        SortMode = DataGridViewColumnSortMode.NotSortable,
+                        Width = 140
+                    };
+                    btnCol.DefaultCellStyle.ForeColor = Theme.Primary;
+                    btnCol.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+                    grid.Columns.Add(btnCol);
+                    grid.CellClick += (s, e) =>
+                    {
+                        if (e.RowIndex < 0 || grid.Columns[e.ColumnIndex].Name != "BarcodeLabel") return;
+                        ShowBarcodeLabel(Convert.ToString(grid.Rows[e.RowIndex].Cells["Barcode"].Value));
+                    };
+                }
+                if (_admin) grid.CellDoubleClick += (s, e) =>
+                {
+                    if (e.RowIndex >= 0 && grid.Columns[e.ColumnIndex].Name != "BarcodeLabel") EditCopy();
+                };
 
                 _grid = grid;
                 t.Controls.Add(grid, 0, 3);
