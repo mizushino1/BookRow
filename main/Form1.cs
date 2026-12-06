@@ -156,6 +156,7 @@ namespace main
             circView.AccountId = account.Id;
             adminView.CurrentAccountId = account.Id;
             searchView.IsAdmin = account.IsAdmin;
+            searchView.IsStaff = true;          // any logged-in librarian or admin
             userAvatar.Initial = account.Username;
             lblUser.Text = account.Username + "   ·   " + (account.IsAdmin ? "Admin" : "Librarian");
             userPanel.Visible = true;
@@ -169,6 +170,7 @@ namespace main
             circView.AccountId = 0;
             adminView.CurrentAccountId = 0;
             searchView.IsAdmin = false;
+            searchView.IsStaff = false;
             circView.Reset();
             loginView.Reset();
             userPanel.Visible = false;
