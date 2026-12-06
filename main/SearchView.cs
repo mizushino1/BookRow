@@ -1,4 +1,5 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -7,6 +8,9 @@ namespace main
     // Public search page (borrowers, librarians and admins all use this)
     public class SearchView : UserControl
     {
+        // Set by Form1: admins get edit/delete buttons in the book details window.
+        public bool IsAdmin { get; set; }
+
         private readonly BookService _books = new BookService();
         private InputBox txtKeyword, txtYear;
         private SelectBox cboGenre, cboLanguage;
@@ -40,7 +44,7 @@ namespace main
             head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var titles = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.Left };
             titles.Controls.Add(new Label { Text = "Find your next read", Font = Theme.Title, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0) });
-            titles.Controls.Add(new Label { Text = "Search by title, author, publisher or code. Narrow it down with genre, language or year.", Font = Theme.Base, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(2, 2, 0, 0) });
+            titles.Controls.Add(new Label { Text = "Search by title, author, publisher or code, then double-click a book for full details.", Font = Theme.Base, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(2, 2, 0, 0) });
             lblCount = new Label
             {
                 Text = "",
@@ -106,6 +110,18 @@ namespace main
                     e.CellStyle.Font = Theme.Semibold;
                 }
             };
+            // Click a column header to sort; click it again to flip ascending / descending.
+            // Double-click a row (or press Enter) to open the full book details.
+            grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) OpenDetails(e.RowIndex); };
+            grid.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter && grid.CurrentRow != null)
+                {
+                    OpenDetails(grid.CurrentRow.Index);
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                }
+            };
             lblEmpty = new Label
             {
                 Dock = DockStyle.Fill,
@@ -124,6 +140,28 @@ namespace main
             Controls.Add(root);
 
             Load += delegate { LoadFilters(); RunSearch(); };
+        }
+
+        private void OpenDetails(int rowIndex)
+        {
+            if (rowIndex < 0 || rowIndex >= grid.Rows.Count) return;
+            string code = Convert.ToString(grid.Rows[rowIndex].Cells["Code"].Value);
+            try
+            {
+                var details = _books.GetDetails(code);
+                if (details == null)
+                {
+                    MessageBox.Show("That book no longer exists.", "BookRow");
+                    RunSearch();
+                    return;
+                }
+                using (var f = new BookDetailsForm(details, IsAdmin))
+                {
+                    f.ShowDialog(FindForm());
+                    if (f.Changed) RunSearch();
+                }
+            }
+            catch (Exception ex) { MessageBox.Show("Could not load book details: " + ex.Message, "BookRow"); }
         }
 
         private void LoadFilters()
@@ -160,7 +198,15 @@ namespace main
                     AvailableOnly = tgAvailable.Checked
                 };
                 var dt = _books.Search(filter);
+                // remember the current sort so a new search keeps it
+                string sortName = grid.SortedColumn != null ? grid.SortedColumn.Name : null;
+                SortOrder sortOrder = grid.SortOrder;
+
                 grid.DataSource = dt;
+                foreach (DataGridViewColumn col in grid.Columns) col.SortMode = DataGridViewColumnSortMode.Automatic;
+                if (sortName != null && sortOrder != SortOrder.None && grid.Columns.Contains(sortName))
+                    grid.Sort(grid.Columns[sortName], sortOrder == SortOrder.Descending ? ListSortDirection.Descending : ListSortDirection.Ascending);
+
                 bool empty = dt.Rows.Count == 0;
                 grid.Visible = !empty;
                 lblEmpty.Visible = empty;

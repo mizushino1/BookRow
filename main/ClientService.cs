@@ -82,6 +82,79 @@ namespace main
             }
         }
 
+        public static readonly string[] Statuses = { "active", "expired", "suspended" };
+
+        // Edits an existing client (the client code itself never changes because loans point to it).
+        public void Update(Client c)
+        {
+            if (string.IsNullOrWhiteSpace(c.FirstName) || string.IsNullOrWhiteSpace(c.LastName))
+                throw new InvalidOperationException("First name and last name are required.");
+            if (Array.IndexOf(Statuses, c.Status) < 0)
+                throw new InvalidOperationException("Choose a status.");
+
+            using (var conn = Db.Open())
+            using (var cmd = new NpgsqlCommand(
+                @"UPDATE clients SET first_name = @fn, last_name = @ln, gender = @g, contact_number = @cn, email = @em,
+                         status = @st, expiration_date = @exp
+                  WHERE client_code = @code", conn))
+            {
+                cmd.Parameters.AddWithValue("fn", c.FirstName.Trim());
+                cmd.Parameters.AddWithValue("ln", c.LastName.Trim());
+                cmd.Parameters.AddWithValue("g", (object)c.Gender ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("cn", (object)c.ContactNumber ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("em", (object)c.Email ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("st", c.Status);
+                cmd.Parameters.AddWithValue("exp", c.ExpirationDate.Date);
+                cmd.Parameters.AddWithValue("code", c.ClientCode);
+                if (cmd.ExecuteNonQuery() == 0) throw new InvalidOperationException("That client no longer exists.");
+            }
+        }
+
+        // Extends the subscription by SubscriptionMonths from today (or from the current expiry if it is still in the future).
+        // An expired client becomes active again; a suspended client stays suspended.
+        public DateTime Renew(string clientCode)
+        {
+            using (var conn = Db.Open())
+            using (var cmd = new NpgsqlCommand(
+                @"UPDATE clients
+                  SET expiration_date = (GREATEST(expiration_date, CURRENT_DATE) + (@m * INTERVAL '1 month'))::date,
+                      status = CASE WHEN status = 'expired' THEN 'active' ELSE status END
+                  WHERE client_code = @code
+                  RETURNING expiration_date", conn))
+            {
+                cmd.Parameters.AddWithValue("m", SubscriptionMonths);
+                cmd.Parameters.AddWithValue("code", clientCode);
+                var o = cmd.ExecuteScalar();
+                if (o == null) throw new InvalidOperationException("That client no longer exists.");
+                return Convert.ToDateTime(o);
+            }
+        }
+
+        public void Delete(string clientCode)
+        {
+            using (var conn = Db.Open())
+            {
+                using (var cmd = new NpgsqlCommand("SELECT 1 FROM loans WHERE client_code = @c AND date_returned IS NULL LIMIT 1", conn))
+                {
+                    cmd.Parameters.AddWithValue("c", clientCode);
+                    if (cmd.ExecuteScalar() != null)
+                        throw new InvalidOperationException("This client still has books on loan. Return them first.");
+                }
+                using (var cmd = new NpgsqlCommand("DELETE FROM clients WHERE client_code = @c", conn))
+                {
+                    cmd.Parameters.AddWithValue("c", clientCode);
+                    try
+                    {
+                        if (cmd.ExecuteNonQuery() == 0) throw new InvalidOperationException("That client no longer exists.");
+                    }
+                    catch (PostgresException ex) when (ex.SqlState == "23503")
+                    {
+                        throw new InvalidOperationException("This client has loan history, so it can't be deleted. Set the status to \"suspended\" instead.");
+                    }
+                }
+            }
+        }
+
         private static bool CodeExists(NpgsqlConnection conn, NpgsqlTransaction tx, string code)
         {
             using (var cmd = new NpgsqlCommand("SELECT 1 FROM clients WHERE client_code = @c", conn, tx))

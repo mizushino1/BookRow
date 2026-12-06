@@ -80,11 +80,18 @@
     <Compile Include="AddBookView.cs">
       <SubType>UserControl</SubType>
     </Compile>
+    <Compile Include="AdminForms.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="AdminHomeView.cs">
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="AuthService.cs" />
     <Compile Include="Barcode.cs" />
+    <Compile Include="BookAdminForms.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="BookDetailsForm.cs" />
     <Compile Include="BookService.cs" />
     <Compile Include="CirculationController.cs" />
     <Compile Include="CirculationView.cs">
