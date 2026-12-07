@@ -16,7 +16,7 @@ namespace main
         private InputBox txtClient, txtBarcode;
         private Avatar avatar;
         private Label lblName, lblStatus;
-        private RButton btnCheckout, btnReturn;
+        private RButton btnCheckout, btnReturn, btnPayFines;
         private ListView log;
         private ColumnHeader colMsg;
 
@@ -124,7 +124,12 @@ namespace main
             var cap = Theme.Caption("Client ID / code");
             t.Controls.Add(cap, 0, 1); t.SetColumnSpan(cap, 2);
             t.Controls.Add(txtClient, 0, 2);
-            t.Controls.Add(btn, 1, 2);
+            btnPayFines = new RButton("Pay dues", BtnKind.Primary) { MinimumSize = new Size(110, 46), Margin = new Padding(8, 0, 0, 0), Visible = false };
+            btnPayFines.Click += PayFines_Click;
+            var btnRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Left, Margin = new Padding(0) };
+            btnRow.Controls.Add(btn);
+            btnRow.Controls.Add(btnPayFines);
+            t.Controls.Add(btnRow, 1, 2);
             t.Controls.Add(chip, 0, 3); t.SetColumnSpan(chip, 2);
             card.Controls.Add(t);
             return card;
@@ -171,6 +176,7 @@ namespace main
             txtBarcode.Clear();
             ShowBorrower("?", Theme.BorderStrong, "No borrower selected", Theme.Muted, null, true);
             log.Items.Clear();
+            btnPayFines.Visible = false;
             UpdateButtons();
         }
 
@@ -200,11 +206,13 @@ namespace main
                 {
                     ShowBorrower(_client.FirstName, Theme.Primary, _client.FullName, Theme.Text,
                         "Active until " + _client.ExpirationDate.ToString("MMM dd, yyyy"), true);
+                    RefreshFines();
                     txtBarcode.Focus();
                 }
                 else
                 {
                     _client = null;
+                    btnPayFines.Visible = false;
                     ShowBorrower("!", Theme.Danger, "Cannot lend", Theme.Danger, r.Message, false);
                     AddLog(false, r.Message);
                 }
@@ -240,22 +248,92 @@ namespace main
                 AddLog(r.Success, r.Message + "  [" + barcode + "]");
                 txtBarcode.Clear();
                 txtBarcode.Focus();
-                if (r.Success) ShowReceipt(barcode, true, r.FineAmount);   // the receipt also shows any fine due
+                if (r.Success)
+                {
+                    if (r.PaymentId > 0)
+                    {
+                        // Every return: the borrowing fee (and any fine) is collected first; the receipt only appears after payment.
+                        var p = new PaymentService().GetPending(r.PaymentId);
+                        if (p != null) CollectPayment(p);
+                    }
+                    else ShowReceipt(barcode, true, 0m);
+                    RefreshFines();
+                }
                 if (r.Success && LoanChanged != null) LoanChanged();
             }
             catch (Exception ex) { MessageBox.Show("Return failed: " + ex.Message, "BookRow"); }
         }
 
         // Opens the printable receipt for the loan that was just created or closed.
-        private void ShowReceipt(string barcode, bool isReturn, decimal fine)
+        private void ShowReceipt(string barcode, bool isReturn, decimal fine, int loanId = 0)
         {
             try
             {
-                var data = new ReceiptService().Build(barcode, AccountId, isReturn, fine);
+                var data = new ReceiptService().Build(barcode, AccountId, isReturn, fine, loanId);
                 if (data == null) return;
                 using (var f = new ReceiptForm(data)) f.ShowDialog(this);
             }
             catch (Exception ex) { MessageBox.Show("Could not show the receipt: " + ex.Message, "BookRow"); }
+        }
+
+        // Opens the payment screen. Only a confirmed payment leads to the receipt.
+        private bool CollectPayment(PendingPayment p)
+        {
+            try
+            {
+                PaymentBreakdown paid = null;
+                using (var f = new PaymentForm(p, AccountId))
+                    if (f.ShowDialog(this) == DialogResult.OK) paid = f.Result;
+
+                if (paid == null)
+                {
+                    AddLog(false, "Payment not collected yet: " + (p.BorrowFee + p.Fine).ToString("N2") + " for " + p.ClientName + "  [" + p.Barcode + "]. Use Pay dues to settle it.");
+                    return false;
+                }
+                AddLog(true, p.ClientName + ": payment received, total " + paid.Total.ToString("N2") + "  [" + p.Barcode + "]");
+                ShowReceipt(p.Barcode, true, p.Fine, p.LoanId);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("The payment screen failed: " + ex.Message + "\nThe fine is still unpaid.", "BookRow");
+                return false;
+            }
+        }
+
+        // Shows the Pay dues button (and the unpaid total) while the selected borrower owes something.
+        private void RefreshFines()
+        {
+            btnPayFines.Visible = false;
+            if (_client == null) return;
+            try
+            {
+                int n; decimal total;
+                new PaymentService().PendingFor(_client.ClientCode, out n, out total);
+                if (n > 0)
+                {
+                    btnPayFines.Text = n == 1 ? "Pay dues" : "Pay dues (" + n + ")";
+                    btnPayFines.Visible = true;
+                    ShowBorrower(_client.FirstName, Theme.Primary, _client.FullName, Theme.Text,
+                        "Unpaid dues: " + total.ToString("N2") + " (before discount and VAT)", false);
+                }
+                else
+                    ShowBorrower(_client.FirstName, Theme.Primary, _client.FullName, Theme.Text,
+                        "Active until " + _client.ExpirationDate.ToString("MMM dd, yyyy"), true);
+            }
+            catch { }
+        }
+
+        private void PayFines_Click(object sender, EventArgs e)
+        {
+            if (_client == null) return;
+            try
+            {
+                var p = new PaymentService().GetOldestPending(_client.ClientCode);
+                if (p != null) CollectPayment(p);
+                RefreshFines();
+            }
+            catch (Exception ex) { MessageBox.Show("Payment failed: " + ex.Message, "BookRow"); }
         }
 
         private void AddLog(bool ok, string message)

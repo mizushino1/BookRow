@@ -8,11 +8,43 @@ namespace main
     {
         public const int SubscriptionMonths = 12;
 
+        // Senior citizens are worked out from the birthdate; student and PWD can't be, so they are stored as the client type.
+        public static readonly string[] Types = { "regular", "student", "pwd" };
+        public static readonly string[] TypeLabels = { "Regular", "Student", "PWD" };
+
+        private static string NormalizeType(string t)
+        {
+            if (string.IsNullOrEmpty(t)) return "regular";
+            if (Array.IndexOf(Types, t) < 0) throw new InvalidOperationException("Choose a client type.");
+            return t;
+        }
+
+        private static void CheckBirthdate(DateTime? b)
+        {
+            if (b.HasValue && (b.Value.Date > DateTime.Today || b.Value.Year < 1900))
+                throw new InvalidOperationException("That birthdate doesn't look right.");
+        }
+
+        // Blank = no birthdate. Returns an error message, or null when the text is fine.
+        public static string ParseBirthdate(string text, out DateTime? value)
+        {
+            value = null;
+            text = (text ?? "").Trim();
+            if (text.Length == 0) return null;
+            DateTime d;
+            if (!DateTime.TryParseExact(text, new[] { "yyyy-MM-dd", "M/d/yyyy", "MM/dd/yyyy" },
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out d))
+                return "Enter the birthdate as YYYY-MM-DD (for example 1958-03-14).";
+            if (d.Date > DateTime.Today || d.Year < 1900) return "That birthdate doesn't look right.";
+            value = d.Date;
+            return null;
+        }
+
         public Client FindByCode(string clientCode)
         {
             using (var conn = Db.Open())
             using (var cmd = new NpgsqlCommand(
-                @"SELECT client_code, first_name, last_name, status, gender, contact_number, email, date_subscribed, expiration_date
+                @"SELECT client_code, first_name, last_name, status, gender, contact_number, email, date_subscribed, expiration_date, birthdate, client_type
                   FROM clients WHERE client_code = @code", conn))
             {
                 cmd.Parameters.AddWithValue("code", clientCode);
@@ -29,7 +61,9 @@ namespace main
                         ContactNumber = r.IsDBNull(5) ? null : r.GetString(5),
                         Email = r.IsDBNull(6) ? null : r.GetString(6),
                         DateSubscribed = r.GetDateTime(7),
-                        ExpirationDate = r.GetDateTime(8)
+                        ExpirationDate = r.GetDateTime(8),
+                        Birthdate = r.IsDBNull(9) ? (DateTime?)null : r.GetDateTime(9),
+                        ClientType = r.IsDBNull(10) ? "regular" : r.GetString(10)
                     };
                 }
             }
@@ -40,6 +74,8 @@ namespace main
         public string Register(Client c)
         {
             string wanted = string.IsNullOrWhiteSpace(c.ClientCode) ? null : c.ClientCode.Trim().ToUpperInvariant();
+            string type = NormalizeType(c.ClientType);
+            CheckBirthdate(c.Birthdate);
 
             using (var conn = Db.Open())
             using (var tx = conn.BeginTransaction())
@@ -49,8 +85,8 @@ namespace main
 
                 long id;
                 using (var cmd = new NpgsqlCommand(
-                    @"INSERT INTO clients (client_code, first_name, last_name, status, date_subscribed, gender, contact_number, email, expiration_date)
-                      VALUES (@code, @fn, @ln, 'active', CURRENT_DATE, @g, @cn, @em, (CURRENT_DATE + (@m * INTERVAL '1 month'))::date)
+                    @"INSERT INTO clients (client_code, first_name, last_name, status, date_subscribed, gender, contact_number, email, expiration_date, birthdate, client_type)
+                      VALUES (@code, @fn, @ln, 'active', CURRENT_DATE, @g, @cn, @em, (CURRENT_DATE + (@m * INTERVAL '1 month'))::date, @bd, @ct)
                       RETURNING client_id", conn, tx))
                 {
                     cmd.Parameters.AddWithValue("code", wanted ?? ("T" + Guid.NewGuid().ToString("N").Substring(0, 12)));
@@ -60,6 +96,8 @@ namespace main
                     cmd.Parameters.AddWithValue("cn", (object)c.ContactNumber ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("em", (object)c.Email ?? DBNull.Value);
                     cmd.Parameters.AddWithValue("m", SubscriptionMonths);
+                    cmd.Parameters.AddWithValue("bd", c.Birthdate.HasValue ? (object)c.Birthdate.Value.Date : DBNull.Value);
+                    cmd.Parameters.AddWithValue("ct", type);
                     id = Convert.ToInt64(cmd.ExecuteScalar());
                 }
 
@@ -91,11 +129,13 @@ namespace main
                 throw new InvalidOperationException("First name and last name are required.");
             if (Array.IndexOf(Statuses, c.Status) < 0)
                 throw new InvalidOperationException("Choose a status.");
+            string type = NormalizeType(c.ClientType);
+            CheckBirthdate(c.Birthdate);
 
             using (var conn = Db.Open())
             using (var cmd = new NpgsqlCommand(
                 @"UPDATE clients SET first_name = @fn, last_name = @ln, gender = @g, contact_number = @cn, email = @em,
-                         status = @st, expiration_date = @exp
+                         status = @st, expiration_date = @exp, birthdate = @bd, client_type = @ct
                   WHERE client_code = @code", conn))
             {
                 cmd.Parameters.AddWithValue("fn", c.FirstName.Trim());
@@ -105,6 +145,8 @@ namespace main
                 cmd.Parameters.AddWithValue("em", (object)c.Email ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("st", c.Status);
                 cmd.Parameters.AddWithValue("exp", c.ExpirationDate.Date);
+                cmd.Parameters.AddWithValue("bd", c.Birthdate.HasValue ? (object)c.Birthdate.Value.Date : DBNull.Value);
+                cmd.Parameters.AddWithValue("ct", type);
                 cmd.Parameters.AddWithValue("code", c.ClientCode);
                 if (cmd.ExecuteNonQuery() == 0) throw new InvalidOperationException("That client no longer exists.");
             }
@@ -170,7 +212,7 @@ namespace main
             const string sql = @"
 SELECT client_code AS ""Code"", first_name AS ""First name"", last_name AS ""Last name"",
        status AS ""Status"", gender AS ""Gender"", contact_number AS ""Contact"", email AS ""Email"",
-       date_subscribed AS ""Subscribed"", expiration_date AS ""Expires""
+       date_subscribed AS ""Subscribed"", expiration_date AS ""Expires"", birthdate AS ""Birthdate"", client_type AS ""Type""
 FROM clients
 WHERE (@kw::text IS NULL OR first_name ILIKE @kwp::text OR last_name ILIKE @kwp::text
        OR client_code ILIKE @kwp::text OR email ILIKE @kwp::text)

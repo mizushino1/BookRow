@@ -320,7 +320,7 @@ namespace main
 
             g.DataSource = dt;
             foreach (DataGridViewColumn c in g.Columns) c.SortMode = DataGridViewColumnSortMode.Automatic;
-            foreach (var name in new[] { "Subscribed", "Expires" })
+            foreach (var name in new[] { "Subscribed", "Expires", "Birthdate" })
                 if (g.Columns.Contains(name)) g.Columns[name].DefaultCellStyle.Format = "MMM dd, yyyy";
 
             if (sortName != null && order != SortOrder.None && g.Columns.Contains(sortName))

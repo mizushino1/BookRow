@@ -13,9 +13,12 @@ namespace main
         public string Email { get; set; }
         public DateTime DateSubscribed { get; set; }
         public DateTime ExpirationDate { get; set; }
+        public DateTime? Birthdate { get; set; }
+        public string ClientType { get; set; }     // regular, student or pwd (senior citizens are worked out from the birthdate)
 
         public string FullName { get { return FirstName + " " + LastName; } }
         public bool IsSubscriptionValid { get { return Status == "active" && ExpirationDate.Date >= DateTime.Today; } }
+        public bool IsSenior { get { return PaymentCalc.IsSenior(Birthdate); } }
     }
 
     public class BookSearchFilter
@@ -33,6 +36,7 @@ namespace main
         public string Message { get; set; }
         public DateTime? DueDate { get; set; }
         public decimal FineAmount { get; set; }
+        public int PaymentId { get; set; }          // set when a return created a fine that still has to be paid
 
         public static OperationResult Ok(string msg) { return new OperationResult { Success = true, Message = msg }; }
         public static OperationResult Fail(string msg) { return new OperationResult { Success = false, Message = msg }; }

@@ -19,22 +19,28 @@ namespace main
         public decimal Fine;
         public int DaysLate;
 
+        // Filled in once the fine has been paid.
+        public bool Paid;
+        public decimal BorrowFee;
+        public string DiscountType, PaymentMethod;
+        public decimal FineBase, DiscountRate, DiscountAmount, VatRate, VatAmount, TotalPaid, Tendered, ChangeGiven;   // rates are percents
+
         public string ReceiptNo { get { return "L" + LoanId.ToString("D6"); } }
     }
 
     // Looks up the loan behind a barcode (the most recent loan of that copy) for a checkout or return receipt.
     public class ReceiptService
     {
-        public ReceiptData Build(string barcode, int accountId, bool isReturn, decimal fine)
+        public ReceiptData Build(string barcode, int accountId, bool isReturn, decimal fine, int loanId = 0)
         {
-            const string sql = @"
+            string sql = @"
 SELECT l.loan_id, l.client_code, cl.first_name, cl.last_name, b.title, c.barcode,
        l.date_borrowed, l.due_date, l.date_returned
 FROM loans l
 JOIN copies c  ON c.copy_id = l.copy_id
 JOIN books b   ON b.book_code = c.book_code
 JOIN clients cl ON cl.client_code = l.client_code
-WHERE c.barcode = @b
+WHERE " + (loanId > 0 ? "l.loan_id = @id" : "c.barcode = @b") + @"
 ORDER BY l.loan_id DESC
 LIMIT 1";
 
@@ -43,7 +49,8 @@ LIMIT 1";
                 ReceiptData d;
                 using (var cmd = new NpgsqlCommand(sql, conn))
                 {
-                    cmd.Parameters.AddWithValue("b", barcode);
+                    if (loanId > 0) cmd.Parameters.AddWithValue("id", loanId);
+                    else cmd.Parameters.AddWithValue("b", barcode);
                     using (var r = cmd.ExecuteReader())
                     {
                         if (!r.Read()) return null;
@@ -67,6 +74,35 @@ LIMIT 1";
                 {
                     int late = (d.Returned.Value.Date - d.Due.Date).Days;
                     d.DaysLate = late > 0 ? late : 0;
+                }
+
+                if (isReturn)
+                {
+                    using (var cmd = new NpgsqlCommand(
+                        @"SELECT fine_amount, discount_type, discount_rate, discount_amount, vat_rate, vat_amount,
+                                 total_paid, amount_tendered, change_given, payment_method, borrow_fee
+                          FROM payments WHERE loan_id = @l AND status = 'paid' ORDER BY payment_id DESC LIMIT 1", conn))
+                    {
+                        cmd.Parameters.AddWithValue("l", d.LoanId);
+                        using (var pr = cmd.ExecuteReader())
+                        {
+                            if (pr.Read())
+                            {
+                                d.Paid = true;
+                                d.FineBase = pr.IsDBNull(0) ? 0m : pr.GetDecimal(0);
+                                d.DiscountType = pr.IsDBNull(1) ? null : pr.GetString(1);
+                                d.DiscountRate = pr.GetDecimal(2);
+                                d.DiscountAmount = pr.GetDecimal(3);
+                                d.VatRate = pr.GetDecimal(4);
+                                d.VatAmount = pr.GetDecimal(5);
+                                d.TotalPaid = pr.IsDBNull(6) ? 0m : pr.GetDecimal(6);
+                                d.Tendered = pr.IsDBNull(7) ? 0m : pr.GetDecimal(7);
+                                d.ChangeGiven = pr.IsDBNull(8) ? 0m : pr.GetDecimal(8);
+                                d.PaymentMethod = pr.IsDBNull(9) ? null : pr.GetString(9);
+                                d.BorrowFee = pr.IsDBNull(10) ? 0m : pr.GetDecimal(10);
+                            }
+                        }
+                    }
                 }
 
                 using (var cmd = new NpgsqlCommand("SELECT username FROM accounts WHERE account_id = @id", conn))
@@ -141,7 +177,37 @@ LIMIT 1";
                     y = Row(g, "Days late", d.DaysLate.ToString(), fLabel, fValue, w, pad, y, s);
                 y = Line(g, dash, w, pad, y, s);
 
-                if (d.IsReturn && d.Fine > 0)
+                if (d.IsReturn && d.Paid)
+                {
+                    // payment breakdown: fine, discount, VAT, total, how it was paid
+                    y = Row(g, "Borrowing fee", d.BorrowFee.ToString("N2"), fLabel, fValue, w, pad, y, s);
+                    if (d.FineBase > 0)
+                        y = Row(g, "Overdue fine", d.FineBase.ToString("N2"), fLabel, fValue, w, pad, y, s);
+                    if (d.DiscountAmount > 0)
+                    {
+                        y = Row(g, "Discount type", d.DiscountType, fLabel, fValue, w, pad, y, s);
+                        y = Row(g, "Discount " + d.DiscountRate.ToString("0.##") + "%", "-" + d.DiscountAmount.ToString("N2"), fLabel, fValue, w, pad, y, s);
+                    }
+                    y = Row(g, "VAT " + d.VatRate.ToString("0.##") + "%", d.VatAmount.ToString("N2"), fLabel, fValue, w, pad, y, s);
+
+                    int tb = (int)(34 * s);
+                    y += (int)(4 * s);
+                    using (var br = new SolidBrush(Color.FromArgb(220, 252, 231)))
+                        g.FillRectangle(br, pad, y, cw, tb);
+                    using (var vf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    using (var bf = new Font("Segoe UI", 11f * s, FontStyle.Bold))
+                        g.DrawString("TOTAL PAID:  " + d.TotalPaid.ToString("N2"), bf, Brushes.DarkGreen, new RectangleF(pad, y, cw, tb), vf);
+                    y += tb + (int)(10 * s);
+
+                    y = Row(g, "Payment", d.PaymentMethod, fLabel, fValue, w, pad, y, s);
+                    if (d.PaymentMethod == "Cash")
+                    {
+                        y = Row(g, "Cash received", d.Tendered.ToString("N2"), fLabel, fValue, w, pad, y, s);
+                        y = Row(g, "Change", d.ChangeGiven.ToString("N2"), fLabel, fValue, w, pad, y, s);
+                    }
+                    y = Line(g, dash, w, pad, y, s);
+                }
+                else if (d.IsReturn && d.Fine > 0)
                 {
                     int bh = (int)(34 * s);
                     using (var br = new SolidBrush(Color.FromArgb(254, 226, 226)))
@@ -168,6 +234,8 @@ LIMIT 1";
                 string footer;
                 if (!d.IsReturn)
                     footer = "Please return on or before the due date.\nLate fine: " + CirculationController.FinePerDay.ToString("N2") + " per day.";
+                else if (d.Paid)
+                    footer = "Thank you for your payment.\nPlease keep this receipt.";
                 else if (d.Fine > 0)
                     footer = "Please pay the fine at the desk\nbefore borrowing again.";
                 else

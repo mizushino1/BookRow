@@ -52,7 +52,7 @@ namespace main
                 {
                     cmd.Parameters.AddWithValue("c", clientCode);
                     var unpaid = Convert.ToDecimal(cmd.ExecuteScalar());
-                    if (unpaid > 0) return OperationResult.Fail("Borrower has unpaid fines: " + unpaid.ToString("N2"));
+                    if (unpaid > 0) return OperationResult.Fail("Borrower has unpaid fees and fines: " + unpaid.ToString("N2"));
                 }
 
                 // saveLoan(dueDate)
@@ -102,16 +102,20 @@ namespace main
 
                 // checkIfOverdue() -> computeFine() -> saveFine(amount)
                 decimal fine = ComputeFine(due, DateTime.Today);
-                if (fine > 0)
+                // Every return is charged the standard borrowing fee, plus the overdue fine when it is late.
+                // Stored as 'pending'; the librarian collects it (with discount and VAT) on the payment screen.
+                decimal fee = PaymentCalc.BorrowFee;
+                int paymentId;
+                using (var cmd = new NpgsqlCommand(
+                    @"INSERT INTO payments (loan_id, account_id, payment_amount, fine_amount, borrow_fee, status)
+                      VALUES (@l, @a, @amt, @fine, @fee, 'pending') RETURNING payment_id", conn, tx))
                 {
-                    using (var cmd = new NpgsqlCommand(
-                        "INSERT INTO payments (loan_id, account_id, payment_amount, status) VALUES (@l, @a, @amt, 'pending')", conn, tx))
-                    {
-                        cmd.Parameters.AddWithValue("l", loanId);
-                        cmd.Parameters.AddWithValue("a", accountId);
-                        cmd.Parameters.AddWithValue("amt", fine);
-                        cmd.ExecuteNonQuery();
-                    }
+                    cmd.Parameters.AddWithValue("l", loanId);
+                    cmd.Parameters.AddWithValue("a", accountId);
+                    cmd.Parameters.AddWithValue("amt", fee + fine);
+                    cmd.Parameters.AddWithValue("fine", fine);
+                    cmd.Parameters.AddWithValue("fee", fee);
+                    paymentId = Convert.ToInt32(cmd.ExecuteScalar());
                 }
 
                 // closeLoan(barcode)
@@ -128,9 +132,10 @@ namespace main
                 tx.Commit();
 
                 var res = OperationResult.Ok(fine > 0
-                    ? "Returned LATE. Fine due: " + fine.ToString("N2")
-                    : "Return successful.");
+                    ? "Returned LATE. Fine " + fine.ToString("N2") + " + borrowing fee " + fee.ToString("N2") + " (payment pending)"
+                    : "Returned. Borrowing fee " + fee.ToString("N2") + " (payment pending)");
                 res.FineAmount = fine;
+                res.PaymentId = paymentId;
                 return res;
             }
         }

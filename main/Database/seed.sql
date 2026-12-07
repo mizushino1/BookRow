@@ -1,3 +1,4 @@
+--------------------------SEEDS-------------------------
 -- =====================================================================
 -- BookRow seed data
 -- Run after schema.sql, in the bookrow database:
@@ -180,12 +181,12 @@ INSERT INTO copies (barcode, book_code, shelf_location, status) VALUES
 -- ---------------------------------------------------------------------
 -- Clients (sample borrowers — mix of active/expired/suspended)
 -- ---------------------------------------------------------------------
-INSERT INTO clients (client_code, first_name, last_name, status, gender, contact_number, email, date_subscribed, expiration_date) VALUES
-  ('C0001','Juan','Dela Cruz','active','Male','09171234567','juan.delacruz@example.com', CURRENT_DATE - INTERVAL '2 months', CURRENT_DATE + INTERVAL '10 months'),
-  ('C0002','Maria','Santos','active','Female','09281234567','maria.santos@example.com', CURRENT_DATE - INTERVAL '1 month', CURRENT_DATE + INTERVAL '11 months'),
-  ('C0003','Pedro','Reyes','expired',NULL,'09391234567', NULL, CURRENT_DATE - INTERVAL '14 months', CURRENT_DATE - INTERVAL '2 months'),
-  ('C0004','Ana','Lim','active','Female','09451234567','ana.lim@example.com', CURRENT_DATE - INTERVAL '3 months', CURRENT_DATE + INTERVAL '9 months'),
-  ('C0005','Mark','Tan','suspended','Male',NULL,'mark.tan@example.com', CURRENT_DATE - INTERVAL '6 months', CURRENT_DATE + INTERVAL '6 months');
+INSERT INTO clients (client_code, first_name, last_name, status, gender, contact_number, email, date_subscribed, expiration_date, birthdate, client_type) VALUES
+  ('C0001','Juan','Dela Cruz','active','Male','09171234567','juan.delacruz@example.com', CURRENT_DATE - INTERVAL '2 months', CURRENT_DATE + INTERVAL '10 months', DATE '1958-03-14', 'regular'),
+  ('C0002','Maria','Santos','active','Female','09281234567','maria.santos@example.com', CURRENT_DATE - INTERVAL '1 month', CURRENT_DATE + INTERVAL '11 months', DATE '2004-06-20', 'student'),
+  ('C0003','Pedro','Reyes','expired',NULL,'09391234567', NULL, CURRENT_DATE - INTERVAL '14 months', CURRENT_DATE - INTERVAL '2 months', DATE '1985-01-10', 'regular'),
+  ('C0004','Ana','Lim','active','Female','09451234567','ana.lim@example.com', CURRENT_DATE - INTERVAL '3 months', CURRENT_DATE + INTERVAL '9 months', DATE '1990-09-02', 'pwd'),
+  ('C0005','Mark','Tan','suspended','Male',NULL,'mark.tan@example.com', CURRENT_DATE - INTERVAL '6 months', CURRENT_DATE + INTERVAL '6 months', DATE '1999-12-01', 'regular');
 
 -- ---------------------------------------------------------------------
 -- Sample loans (to make Circulation / fines logic testable)

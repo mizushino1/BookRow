@@ -148,13 +148,13 @@ namespace main
     {
         private readonly Client _existing;
         private readonly ClientService _clients = new ClientService();
-        private InputBox txtCode, txtFirst, txtLast, txtContact, txtEmail;
-        private SelectBox cboGender, cboStatus;
+        private InputBox txtCode, txtFirst, txtLast, txtContact, txtEmail, txtBirth;
+        private SelectBox cboGender, cboStatus, cboType;
         private DateTimePicker dtpExpires;
         private AlertLabel lblError;
 
         public ClientEditForm(Client existing)
-            : base(existing == null ? "Add client" : "Edit client", 620, 700)
+            : base(existing == null ? "Add client" : "Edit client", 620, 780)
         {
             _existing = existing;
 
@@ -173,6 +173,11 @@ namespace main
             cboGender.Items.AddRange(new object[] { "Male", "Female", "Other", "Prefer not to say" });
             cboStatus = new SelectBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Placeholder = "Select status" };
             cboStatus.Items.AddRange(ClientService.Statuses);
+            txtBirth = Field("YYYY-MM-DD");
+            txtBirth.Margin = new Padding(0, 0, 8, 4);
+            cboType = new SelectBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Placeholder = "Select type", Margin = new Padding(8, 0, 0, 4) };
+            cboType.Items.AddRange(ClientService.TypeLabels);
+            cboType.SelectedIndex = 0;
             dtpExpires = new DateTimePicker
             {
                 Format = DateTimePickerFormat.Custom,
@@ -196,6 +201,9 @@ namespace main
                 cboGender.SelectedIndex = existing.Gender == null ? -1 : cboGender.Items.IndexOf(existing.Gender);
                 cboStatus.SelectedIndex = Array.IndexOf(ClientService.Statuses, existing.Status);
                 dtpExpires.Value = existing.ExpirationDate.Date;
+                txtBirth.Text = existing.Birthdate.HasValue ? existing.Birthdate.Value.ToString("yyyy-MM-dd") : "";
+                int ti = Array.IndexOf(ClientService.Types, existing.ClientType);
+                cboType.SelectedIndex = ti < 0 ? 0 : ti;
             }
 
             lblError = new AlertLabel { MaximumSize = new Size(540, 0) };
@@ -212,7 +220,8 @@ namespace main
             EnterTo(txtFirst, delegate { txtLast.Focus(); });
             EnterTo(txtLast, delegate { txtContact.Focus(); });
             EnterTo(txtContact, delegate { txtEmail.Focus(); });
-            EnterTo(txtEmail, Save);
+            EnterTo(txtEmail, delegate { txtBirth.Focus(); });
+            EnterTo(txtBirth, Save);
 
             int r = 0;
             if (existing == null)
@@ -233,6 +242,8 @@ namespace main
             Put(t, cboGender, 0, r, 1); Put(t, txtContact, 1, r++, 1);
             Put(t, Theme.Caption("Email"), 0, r++, 2);
             Put(t, txtEmail, 0, r++, 2);
+            Put(t, Theme.Caption("Birthdate (YYYY-MM-DD)"), 0, r, 1); Put(t, Theme.Caption("Client type"), 1, r++, 1);
+            Put(t, txtBirth, 0, r, 1); Put(t, cboType, 1, r++, 1);
             if (existing != null)
             {
                 Put(t, Theme.Caption("Status"), 0, r, 1); Put(t, Theme.Caption("Subscription expires"), 1, r++, 1);
@@ -256,6 +267,10 @@ namespace main
             if (txtEmail.Text.Trim().Length > 0 && !txtEmail.Text.Contains("@"))
             { lblError.ShowMessage("That email address doesn't look right.", false); return; }
 
+            DateTime? birth;
+            string birthError = ClientService.ParseBirthdate(txtBirth.Text, out birth);
+            if (birthError != null) { lblError.ShowMessage(birthError, false); return; }
+
             var c = new Client
             {
                 ClientCode = _existing == null ? code : _existing.ClientCode,
@@ -263,7 +278,9 @@ namespace main
                 LastName = txtLast.Text.Trim(),
                 Gender = cboGender.SelectedItem as string,
                 ContactNumber = txtContact.Text.Trim().Length == 0 ? null : txtContact.Text.Trim(),
-                Email = txtEmail.Text.Trim().Length == 0 ? null : txtEmail.Text.Trim()
+                Email = txtEmail.Text.Trim().Length == 0 ? null : txtEmail.Text.Trim(),
+                Birthdate = birth,
+                ClientType = ClientService.Types[Math.Max(0, cboType.SelectedIndex)]
             };
 
             try

@@ -1,4 +1,8 @@
--- BookRow schema (PostgreSQL). Run:  psql -U postgres -c "CREATE DATABASE bookrow;"  then  psql -U postgres -d bookrow -f schema.sql
+DROP TABLE IF EXISTS payments, loans, copies, book_genres, book_authors,
+                     books, genres, authors, clients, accounts
+CASCADE;
+
+-- BookRow schema (PostgreSQL).
 
 CREATE TABLE authors (
     author_id   SERIAL PRIMARY KEY,
@@ -60,7 +64,10 @@ CREATE TABLE clients (
     gender          VARCHAR(20),
     contact_number  VARCHAR(30),
     email           VARCHAR(120),
-    expiration_date DATE NOT NULL
+    expiration_date DATE NOT NULL,
+    birthdate       DATE,
+    client_type     VARCHAR(20) NOT NULL DEFAULT 'regular'
+                    CHECK (client_type IN ('regular','student','pwd'))
 );
 
 CREATE TABLE accounts (
@@ -89,13 +96,24 @@ CREATE UNIQUE INDEX ux_loans_one_active_per_copy ON loans(copy_id) WHERE date_re
 
 -- Payments now only hold payment data; names/subscription fields already live in clients.
 CREATE TABLE payments (
-    payment_id     SERIAL PRIMARY KEY,
-    loan_id        INT NOT NULL REFERENCES loans(loan_id),
-    account_id     INT REFERENCES accounts(account_id),
-    payment_amount NUMERIC(10,2) NOT NULL,
-    status         VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid')),
-    date_created   DATE NOT NULL DEFAULT CURRENT_DATE,
-    date_paid      DATE
+    payment_id      SERIAL PRIMARY KEY,
+    loan_id         INT NOT NULL REFERENCES loans(loan_id),
+    account_id      INT REFERENCES accounts(account_id),
+    payment_amount  NUMERIC(10,2) NOT NULL,          -- pending: the fine; once paid: the total collected
+    status          VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid')),
+    date_created    DATE NOT NULL DEFAULT CURRENT_DATE,
+    date_paid       DATE,
+    fine_amount     NUMERIC(10,2),                   -- the original fine, before discount and VAT
+	borrow_fee      NUMERIC(10,2) NOT NULL DEFAULT 0,
+    discount_type   VARCHAR(40),                     -- e.g. 'Senior Citizen', NULL if none
+    discount_rate   NUMERIC(5,2)  NOT NULL DEFAULT 0,   -- percent, e.g. 20.00
+    discount_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+    vat_rate        NUMERIC(5,2)  NOT NULL DEFAULT 0,   -- percent, e.g. 12.00
+    vat_amount      NUMERIC(10,2) NOT NULL DEFAULT 0,
+    total_paid      NUMERIC(10,2),                   -- fine - discount + VAT
+    amount_tendered NUMERIC(10,2),                   -- cash received (equals total_paid for GCash/Card)
+    change_given    NUMERIC(10,2),
+    payment_method  VARCHAR(20)                      -- Cash, GCash or Card
 );
 
 CREATE INDEX ix_books_title ON books (lower(title));
