@@ -193,6 +193,7 @@ namespace main
                     {
                         throw new InvalidOperationException("This client has loan history, so it can't be deleted. Set the status to \"suspended\" instead.");
                     }
+                    ClientPhotos.Delete(clientCode);
                 }
             }
         }

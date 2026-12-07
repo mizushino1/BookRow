@@ -23,6 +23,7 @@ namespace main
         private Control _active;
         private readonly List<KeyValuePair<RButton, Control>> _tabs = new List<KeyValuePair<RButton, Control>>();
         private AddBookView addBookView;
+        private ClientListView clientsView;
 
         public Form1()
         {
@@ -101,15 +102,16 @@ namespace main
             circView = new CirculationView();
             adminView = new AdminHomeView();
             addBookView = new AddBookView();
+            clientsView = new ClientListView();
 
-            foreach (Control v in new Control[] { searchView, loginView, registerView, circView, adminView, addBookView })
+            foreach (Control v in new Control[] { searchView, loginView, registerView, circView, adminView, addBookView, clientsView })
             {
                 v.Visible = false;
                 content.Controls.Add(v);
             }
 
             loginView.LoggedIn += OnLoggedIn;
-            registerView.ClientRegistered += code => circView.SetClientCode(code);
+            registerView.ClientRegistered += code => { circView.SetClientCode(code); clientsView.RunSearch(); };
             circView.LoanChanged += delegate { searchView.RunSearch(); };
             addBookView.BookRegistered += code => searchView.RunSearch();
         }
@@ -128,6 +130,7 @@ namespace main
             else
             {
                 AddTab("Register client", registerView);
+                AddTab("Clients", clientsView);
                 AddTab("Add book", addBookView);
                 AddTab("Circulation", circView);
                 if (_account.IsAdmin) AddTab("Admin", adminView);
