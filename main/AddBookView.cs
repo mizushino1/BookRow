@@ -5,20 +5,29 @@ using System.Windows.Forms;
 
 namespace main
 {
-    // Librarian: add a new title to the catalog, with authors, genres and optional copies.
+    // Librarian: add a new title to the catalog, or add copies to a title that already exists.
     public class AddBookView : UserControl
     {
         public event Action<string> BookRegistered;
 
-        private const int HeightCompact = 1165;   // scroll height with the custom-barcodes box hidden
-        private const int HeightExpanded = 1320;  // ...and shown
+        private const int HeightCompact = 1205;   // scroll height with the custom-barcodes box hidden
+        private const int HeightExpanded = 1360;  // ...and shown
 
         private readonly BookService _books = new BookService();
-        private InputBox txtCode, txtTitle, txtSubtitle, txtPublisher, txtYear, txtEdition, txtLanguage, txtAuthors, txtShelf, txtAutoCopies;
+        private InputBox txtTitle, txtSubtitle, txtPublisher, txtYear, txtEdition, txtLanguage, txtAuthors, txtShelf, txtAutoCopies;
         private TextBox txtBarcodes;
         private CheckedListBox clbGenres;
         private InputBox txtNewGenre;
         private AlertLabel lblResult;
+
+        private CheckBox chkExisting;
+        private ComboBox cmbBook;
+        private Control capCode;
+        private RButton btnGenre, btnSubmit;
+
+        // Text shown in the dropdown / suggestions -> book_code
+        private readonly Dictionary<string, string> _bookLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private string _loadedCode;   // book whose details are currently filled in (existing mode)
 
         public AddBookView()
         {
@@ -37,13 +46,32 @@ namespace main
             var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(36, 32, 36, 28) };
             outer.Controls.Add(card, 1, 0);
 
-            const int rowCount = 26;
+            const int rowCount = 27;
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = rowCount };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             for (int i = 0; i < rowCount; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            txtCode = Field("Leave blank to auto-generate (e.g. B0007)");
+            // "Add copies to an existing book" switch + searchable book picker
+            chkExisting = new CheckBox { Text = "Add copies to an existing book", AutoSize = true, Font = Theme.Base, Margin = new Padding(0, 4, 0, 8) };
+            chkExisting.CheckedChanged += delegate { SetExistingMode(chkExisting.Checked); };
+
+            capCode = Theme.Caption("Book code (auto-generated)");
+
+            cmbBook = new ComboBox
+            {
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Font = Theme.Base,
+                DropDownStyle = ComboBoxStyle.DropDown,          // typeable
+                AutoCompleteMode = AutoCompleteMode.Suggest,     // suggestions while typing
+                AutoCompleteSource = AutoCompleteSource.CustomSource,
+                MaxDropDownItems = 12,
+                DropDownWidth = 520,
+                Margin = new Padding(0, 0, 0, 4),
+                Enabled = false
+            };
+            cmbBook.TextChanged += CmbBook_TextChanged;
+
             txtTitle = Field("e.g. Clean Code");
             txtSubtitle = Field("Optional");
             txtPublisher = Field("e.g. Prentice Hall");
@@ -54,7 +82,6 @@ namespace main
             txtAutoCopies = Field("e.g. 3"); txtAutoCopies.MaxLength = 3;
             txtShelf = Field("e.g. B-2");
 
-            txtCode.Margin = new Padding(0, 0, 0, 4);
             txtTitle.Margin = new Padding(0, 0, 0, 4);
             txtSubtitle.Margin = new Padding(0, 0, 0, 4);
             txtPublisher.Margin = new Padding(0, 0, 8, 4); txtYear.Margin = new Padding(8, 0, 0, 4);
@@ -70,7 +97,7 @@ namespace main
             txtNewGenre.Anchor = AnchorStyles.Left;
             txtNewGenre.Width = 300;
             txtNewGenre.Margin = new Padding(0, 0, 8, 0);
-            var btnGenre = new RButton("Add genre", BtnKind.Primary) { MinimumSize = new Size(120, 40), Margin = new Padding(0) };
+            btnGenre = new RButton("Add genre", BtnKind.Primary) { MinimumSize = new Size(120, 40), Margin = new Padding(0) };
             btnGenre.Click += BtnAddGenre_Click;
             var genreRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 10) };
             genreRow.Controls.Add(txtNewGenre);
@@ -103,15 +130,16 @@ namespace main
                 AutoScrollMinSize = new Size(900, show ? HeightExpanded : HeightCompact);
             };
 
-            var btn = new RButton("Add book to catalog", BtnKind.Primary) { Anchor = AnchorStyles.Left, MinimumSize = new Size(220, 50), Margin = new Padding(0, 10, 0, 0) };
-            btn.Click += BtnAdd_Click;
+            btnSubmit = new RButton("Add book to catalog", BtnKind.Primary) { Anchor = AnchorStyles.Left, MinimumSize = new Size(220, 50), Margin = new Padding(0, 10, 0, 0) };
+            btnSubmit.Click += BtnAdd_Click;
             lblResult = new AlertLabel { MaximumSize = new Size(680, 0) };
 
             int row = 0;
             Put(t, Theme.HeadingLabel("Add a new book"), 0, row++, 2);
             Put(t, Theme.MutedLabel("Register a title, its authors, genres, and (optionally) its physical copies."), 0, row++, 2);
-            Put(t, Theme.Caption("Book code"), 0, row++, 2);
-            Put(t, txtCode, 0, row++, 2);
+            Put(t, chkExisting, 0, row++, 2);
+            Put(t, capCode, 0, row++, 2);
+            Put(t, cmbBook, 0, row++, 2);
             Put(t, Theme.Caption("Title"), 0, row++, 2);
             Put(t, txtTitle, 0, row++, 2);
             Put(t, Theme.Caption("Subtitle"), 0, row++, 2);
@@ -132,11 +160,20 @@ namespace main
             Put(t, capBarcodes, 0, row++, 2);
             Put(t, txtBarcodes, 0, row++, 2);
             Put(t, barcodeHint, 0, row++, 2);
-            Put(t, btn, 0, row++, 2);
+            Put(t, btnSubmit, 0, row++, 2);
             Put(t, lblResult, 0, row++, 2);
 
             card.Controls.Add(t);
             Controls.Add(outer);
+
+            LoadBooks();
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            // Pick up books added or deleted elsewhere (but don't disturb a book being worked on).
+            if (Visible && !DesignMode && !chkExisting.Checked) LoadBooks();
         }
 
         private class GenreItem
@@ -159,6 +196,96 @@ namespace main
             if (span > 1) t.SetColumnSpan(c, span);
         }
 
+        // ---------- Existing-book mode ----------
+        // Fills the dropdown. Each book can be found by "B0007 - Clean Code" (code first)
+        // or "Clean Code (B0007)" (title first), so typing either one gets suggestions.
+        private void LoadBooks()
+        {
+            try
+            {
+                _bookLookup.Clear();
+                cmbBook.Items.Clear();
+                var suggestions = new AutoCompleteStringCollection();
+                foreach (var b in _books.GetBookList())
+                {
+                    string byCode = b.Key + " - " + b.Value;
+                    string byTitle = b.Value + " (" + b.Key + ")";
+                    _bookLookup[byCode] = b.Key;
+                    _bookLookup[byTitle] = b.Key;
+                    cmbBook.Items.Add(byCode);
+                    suggestions.Add(byCode);
+                    suggestions.Add(byTitle);
+                }
+                cmbBook.AutoCompleteCustomSource = suggestions;
+            }
+            catch (Exception ex) { lblResult.ShowMessage("Could not load the book list: " + ex.Message, false); }
+        }
+
+        private void SetExistingMode(bool existing)
+        {
+            lblResult.Clear();
+            if (existing) LoadBooks();
+
+            cmbBook.Enabled = existing;
+            capCode.Text = existing ? "Existing book (type a code or title, or pick from the list)" : "Book code (auto-generated)";
+            btnSubmit.Text = existing ? "Add copies to book" : "Add book to catalog";
+
+            // The details belong to the selected book, so they can't be edited in this mode.
+            foreach (Control c in new Control[] { txtTitle, txtSubtitle, txtPublisher, txtYear, txtEdition, txtLanguage, txtAuthors, clbGenres, txtNewGenre, btnGenre })
+                c.Enabled = !existing;
+
+            cmbBook.Text = "";
+            _loadedCode = null;
+            ClearDetails();
+            if (existing) cmbBook.Focus(); else txtTitle.Focus();
+        }
+
+        private void CmbBook_TextChanged(object sender, EventArgs e)
+        {
+            string code;
+            if (_bookLookup.TryGetValue(cmbBook.Text.Trim(), out code))
+            {
+                if (code != _loadedCode) FillFromBook(code);
+            }
+            else if (_loadedCode != null)
+            {
+                _loadedCode = null;   // text no longer matches a book
+                ClearDetails();
+            }
+        }
+
+        private void FillFromBook(string code)
+        {
+            try
+            {
+                var d = _books.GetDetails(code);
+                if (d == null) { lblResult.ShowMessage("That book no longer exists.", false); return; }
+
+                _loadedCode = code;
+                lblResult.Clear();
+                txtTitle.Text = d.Book.Title ?? "";
+                txtSubtitle.Text = d.Book.Subtitle ?? "";
+                txtPublisher.Text = d.Book.Publisher ?? "";
+                txtYear.Text = d.Book.PublishedYear.HasValue ? d.Book.PublishedYear.Value.ToString() : "";
+                txtEdition.Text = d.Book.Edition ?? "";
+                txtLanguage.Text = d.Book.Language ?? "";
+                txtAuthors.Text = d.Authors ?? "";
+
+                var genreCodes = _books.GetBookGenreCodes(code);
+                for (int i = 0; i < clbGenres.Items.Count; i++)
+                    clbGenres.SetItemChecked(i, genreCodes.Contains(((GenreItem)clbGenres.Items[i]).Code));
+            }
+            catch (Exception ex) { lblResult.ShowMessage("Could not load the book: " + ex.Message, false); }
+        }
+
+        private void ClearDetails()
+        {
+            txtTitle.Clear(); txtSubtitle.Clear(); txtPublisher.Clear();
+            txtYear.Clear(); txtEdition.Clear(); txtLanguage.Clear(); txtAuthors.Clear();
+            for (int i = 0; i < clbGenres.Items.Count; i++) clbGenres.SetItemChecked(i, false);
+        }
+
+        // ---------- Buttons ----------
         private void BtnAddGenre_Click(object sender, EventArgs e)
         {
             lblResult.Clear();
@@ -179,16 +306,26 @@ namespace main
         private void BtnAdd_Click(object sender, EventArgs e)
         {
             lblResult.Clear();
-            if (string.IsNullOrWhiteSpace(txtTitle.Text))
-            { lblResult.ShowMessage("Title is required.", false); return; }
+            bool existing = chkExisting.Checked;
 
             int? year = null;
-            if (txtYear.Text.Trim().Length > 0)
+            if (existing)
             {
-                int y;
-                if (!int.TryParse(txtYear.Text.Trim(), out y))
-                { lblResult.ShowMessage("Published year must be a number.", false); return; }
-                year = y;
+                if (_loadedCode == null)
+                { lblResult.ShowMessage("Pick an existing book from the list.", false); return; }
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(txtTitle.Text))
+                { lblResult.ShowMessage("Title is required.", false); return; }
+
+                if (txtYear.Text.Trim().Length > 0)
+                {
+                    int y;
+                    if (!int.TryParse(txtYear.Text.Trim(), out y))
+                    { lblResult.ShowMessage("Published year must be a number.", false); return; }
+                    year = y;
+                }
             }
 
             int autoCopies = 0;
@@ -208,31 +345,50 @@ namespace main
             foreach (var line in txtBarcodes.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
                 if (!string.IsNullOrWhiteSpace(line)) barcodes.Add(line.Trim());
 
+            if (existing && autoCopies == 0 && barcodes.Count == 0)
+            { lblResult.ShowMessage("Enter a number of copies, or your own barcodes, to add.", false); return; }
+
+            string shelf = txtShelf.Text.Trim().Length == 0 ? null : txtShelf.Text.Trim();
+
             try
             {
                 // Generated barcodes continue from the highest numeric barcode already in the database.
                 if (autoCopies > 0) barcodes.AddRange(_books.NextBarcodes(autoCopies, barcodes));
 
                 string savedTitle = txtTitle.Text.Trim();
-                string saved = _books.RegisterBook(new Book
+                string saved;
+
+                if (existing)
                 {
-                    Code = txtCode.Text,
-                    Title = savedTitle,
-                    Subtitle = txtSubtitle.Text.Trim().Length == 0 ? null : txtSubtitle.Text.Trim(),
-                    Publisher = txtPublisher.Text.Trim().Length == 0 ? null : txtPublisher.Text.Trim(),
-                    PublishedYear = year,
-                    Edition = txtEdition.Text.Trim().Length == 0 ? null : txtEdition.Text.Trim(),
-                    Language = txtLanguage.Text.Trim().Length == 0 ? null : txtLanguage.Text.Trim()
-                }, authorNames, genreCodes, barcodes, txtShelf.Text.Trim().Length == 0 ? null : txtShelf.Text.Trim());
+                    saved = _loadedCode;
+                    int added = _books.AddCopies(saved, barcodes, shelf);
+                    lblResult.ShowMessage("Added " + added + " cop" + (added == 1 ? "y" : "ies") + " to \"" + savedTitle + "\" (" + saved + ").", true);
 
-                lblResult.ShowMessage("Added \"" + savedTitle + "\".  Book code: " + saved +
-                    (barcodes.Count > 0 ? "   (" + barcodes.Count + " cop" + (barcodes.Count == 1 ? "y" : "ies") + " added)" : ""), true);
+                    // Keep the selected book so more copies can be added; clear only the copy inputs.
+                    txtShelf.Clear(); txtBarcodes.Clear(); txtAutoCopies.Clear();
+                    txtAutoCopies.Focus();
+                }
+                else
+                {
+                    saved = _books.RegisterBook(new Book
+                    {
+                        Code = null,   // always auto-generated (e.g. B0007)
+                        Title = savedTitle,
+                        Subtitle = txtSubtitle.Text.Trim().Length == 0 ? null : txtSubtitle.Text.Trim(),
+                        Publisher = txtPublisher.Text.Trim().Length == 0 ? null : txtPublisher.Text.Trim(),
+                        PublishedYear = year,
+                        Edition = txtEdition.Text.Trim().Length == 0 ? null : txtEdition.Text.Trim(),
+                        Language = txtLanguage.Text.Trim().Length == 0 ? null : txtLanguage.Text.Trim()
+                    }, authorNames, genreCodes, barcodes, shelf);
 
-                txtCode.Clear(); txtTitle.Clear(); txtSubtitle.Clear(); txtPublisher.Clear();
-                txtYear.Clear(); txtEdition.Clear(); txtLanguage.Clear(); txtAuthors.Clear();
-                txtShelf.Clear(); txtBarcodes.Clear(); txtAutoCopies.Clear();
-                for (int i = 0; i < clbGenres.Items.Count; i++) clbGenres.SetItemChecked(i, false);
-                txtTitle.Focus();
+                    lblResult.ShowMessage("Added \"" + savedTitle + "\".  Book code: " + saved +
+                        (barcodes.Count > 0 ? "   (" + barcodes.Count + " cop" + (barcodes.Count == 1 ? "y" : "ies") + " added)" : ""), true);
+
+                    ClearDetails();
+                    txtShelf.Clear(); txtBarcodes.Clear(); txtAutoCopies.Clear();
+                    txtTitle.Focus();
+                    LoadBooks();   // the new title is now selectable in the dropdown
+                }
 
                 if (barcodes.Count > 0 && MessageBox.Show(this,
                         "Show barcode labels for the " + barcodes.Count + " new cop" + (barcodes.Count == 1 ? "y" : "ies") + "?",
@@ -244,7 +400,7 @@ namespace main
                 if (BookRegistered != null) BookRegistered(saved);
             }
             catch (InvalidOperationException ex) { lblResult.ShowMessage(ex.Message, false); }
-            catch (Exception ex) { lblResult.ShowMessage("Could not add book: " + ex.Message, false); }
+            catch (Exception ex) { lblResult.ShowMessage("Could not add " + (existing ? "copies" : "book") + ": " + ex.Message, false); }
         }
     }
 }

@@ -162,6 +162,51 @@ ORDER BY b.title;";
             }
         }
 
+        // For the "existing book" dropdown: code + title of every book.
+        public List<KeyValuePair<string, string>> GetBookList()
+        {
+            var list = new List<KeyValuePair<string, string>>();
+            using (var conn = Db.Open())
+            using (var cmd = new NpgsqlCommand("SELECT book_code, title FROM books ORDER BY title", conn))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) list.Add(new KeyValuePair<string, string>(r.GetString(0), r.GetString(1)));
+            return list;
+        }
+
+        // Adds copies to a book that already exists. All or nothing. Returns how many were added.
+        public int AddCopies(string bookCode, List<string> barcodes, string shelfLocation)
+        {
+            int added = 0;
+            using (var conn = Db.Open())
+            using (var tx = conn.BeginTransaction())
+            {
+                if (!BookCodeExists(conn, tx, bookCode))
+                    throw new InvalidOperationException("That book no longer exists.");
+
+                if (barcodes != null)
+                    foreach (var raw in barcodes)
+                    {
+                        if (string.IsNullOrWhiteSpace(raw)) continue;
+                        string bar = CleanBarcode(raw);
+                        using (var cmd = new NpgsqlCommand(
+                            "INSERT INTO copies (barcode, book_code, shelf_location, status) VALUES (@bc, @book, @shelf, 'available')", conn, tx))
+                        {
+                            cmd.Parameters.AddWithValue("bc", bar);
+                            cmd.Parameters.AddWithValue("book", bookCode);
+                            cmd.Parameters.AddWithValue("shelf", string.IsNullOrWhiteSpace(shelfLocation) ? (object)System.DBNull.Value : shelfLocation.Trim());
+                            try { cmd.ExecuteNonQuery(); added++; }
+                            catch (PostgresException ex) when (ex.SqlState == "23505")
+                            {
+                                throw new InvalidOperationException("Barcode " + bar + " is already in use.");
+                            }
+                        }
+                    }
+
+                tx.Commit();
+            }
+            return added;
+        }
+
         public List<string> NextBarcodes(int count, ICollection<string> exclude)
         {
             long max;

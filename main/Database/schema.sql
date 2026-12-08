@@ -116,6 +116,8 @@ CREATE TABLE payments (
     amount_tendered NUMERIC(10,2),                   -- cash received (equals total_paid for GCash/Card)
     change_given    NUMERIC(10,2),
     payment_method  VARCHAR(20),                     -- Cash, GCash or Card
+    payment_reference VARCHAR(20),                   -- GCash number, or last 4 digits of the card
+    card_brand      VARCHAR(20),                     -- Visa or Mastercard
     CHECK ((payment_type = 'loan' AND loan_id IS NOT NULL)
            OR (payment_type IN ('registration','renewal') AND client_code IS NOT NULL))
 );
