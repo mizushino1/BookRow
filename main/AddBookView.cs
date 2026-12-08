@@ -10,13 +10,14 @@ namespace main
     {
         public event Action<string> BookRegistered;
 
-        private const int HeightCompact = 1205;   // scroll height with the custom-barcodes box hidden
-        private const int HeightExpanded = 1360;  // ...and shown
+        private const int HeightCompact = 1295;   // scroll height with the custom-barcodes box hidden
+        private const int HeightExpanded = 1450;  // ...and shown
 
         private readonly BookService _books = new BookService();
         private InputBox txtTitle, txtSubtitle, txtPublisher, txtYear, txtEdition, txtLanguage, txtAuthors, txtShelf, txtAutoCopies;
         private TextBox txtBarcodes;
         private CheckedListBox clbGenres;
+        private Card genreCard;
         private InputBox txtNewGenre;
         private AlertLabel lblResult;
 
@@ -89,19 +90,39 @@ namespace main
             txtAuthors.Margin = new Padding(0, 0, 0, 4);
             txtAutoCopies.Margin = new Padding(0, 0, 8, 4); txtShelf.Margin = new Padding(8, 0, 0, 4);
 
-            clbGenres = new CheckedListBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Height = 110, Font = Theme.Base, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 0, 0, 4) };
+            // Genre checklist sits inside a Card so it matches the rest of the screens
+            clbGenres = new CheckedListBox
+            {
+                Dock = DockStyle.Fill,
+                Font = Theme.Base,
+                BorderStyle = BorderStyle.None,
+                BackColor = Theme.Surface,
+                CheckOnClick = true,          // one click to check
+                IntegralHeight = false
+            };
             foreach (var g in _books.GetGenres()) clbGenres.Items.Add(new GenreItem(g.Key, g.Value));
 
-            // "Add a new genre" row: text box + button, sits right under the genre checklist
+            genreCard = new Card
+            {
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Height = 200,
+                Padding = new Padding(14, 10, 14, 10),
+                Margin = new Padding(0, 0, 0, 12)
+            };
+            genreCard.Controls.Add(clbGenres);
+
+            // "Add a new genre" row: text box + button, same height and centred together
             txtNewGenre = Field("New genre name");
-            txtNewGenre.Anchor = AnchorStyles.Left;
-            txtNewGenre.Width = 300;
-            txtNewGenre.Margin = new Padding(0, 0, 8, 0);
-            btnGenre = new RButton("Add genre", BtnKind.Primary) { MinimumSize = new Size(120, 40), Margin = new Padding(0) };
+            txtNewGenre.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            txtNewGenre.Margin = new Padding(0, 0, 10, 0);
+            btnGenre = new RButton("Add genre", BtnKind.Primary) { Anchor = AnchorStyles.Left, MinimumSize = new Size(130, 46), Margin = new Padding(0) };
             btnGenre.Click += BtnAddGenre_Click;
-            var genreRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 10) };
-            genreRow.Controls.Add(txtNewGenre);
-            genreRow.Controls.Add(btnGenre);
+            var genreRow = new TableLayoutPanel { Anchor = AnchorStyles.Left | AnchorStyles.Right, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 10) };
+            genreRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            genreRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            genreRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            genreRow.Controls.Add(txtNewGenre, 0, 0);
+            genreRow.Controls.Add(btnGenre, 1, 0);
 
             // Copies: barcodes are generated automatically; the manual box is tucked away behind a link.
             var copiesHint = new Label { Text = "Each copy gets its own barcode (e.g. 1000021) that is scanned at checkout.", Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(2, 2, 0, 6) };
@@ -151,7 +172,7 @@ namespace main
             Put(t, Theme.Caption("Authors"), 0, row++, 2);
             Put(t, txtAuthors, 0, row++, 2);
             Put(t, Theme.Caption("Genres"), 0, row++, 2);
-            Put(t, clbGenres, 0, row++, 2);
+            Put(t, genreCard, 0, row++, 2);
             Put(t, genreRow, 0, row++, 2);
             Put(t, Theme.Caption("Number of copies"), 0, row, 1); Put(t, Theme.Caption("Shelf location"), 1, row++, 1);
             Put(t, txtAutoCopies, 0, row, 1); Put(t, txtShelf, 1, row++, 1);
