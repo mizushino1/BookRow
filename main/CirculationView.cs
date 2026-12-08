@@ -17,8 +17,7 @@ namespace main
         private Avatar avatar;
         private Label lblName, lblStatus;
         private RButton btnCheckout, btnReturn, btnPayFines;
-        private ListView log;
-        private ColumnHeader colMsg;
+        private ActivityPanel activity;
 
         public CirculationView()
         {
@@ -50,35 +49,10 @@ namespace main
             left.Controls.Add(BuildBookCard(), 0, 1);
 
             // ---- right: activity ----
-            var logCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(28, 24, 28, 20) };
-            var lt = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
-            lt.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            lt.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            lt.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            lt.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            lt.Controls.Add(Theme.HeadingLabel("Activity"), 0, 0);
-            lt.Controls.Add(Theme.MutedLabel("Checkouts and returns from this session."), 0, 1);
-
-            log = new ListView
-            {
-                Dock = DockStyle.Fill,
-                View = View.Details,
-                FullRowSelect = true,
-                BorderStyle = BorderStyle.None,
-                HeaderStyle = ColumnHeaderStyle.Nonclickable,
-                Font = Theme.Base,
-                BackColor = Theme.Surface,
-                SmallImageList = new ImageList { ImageSize = new Size(1, 44) }   // taller rows
-            };
-            log.Columns.Add("Time", 110);
-            log.Columns.Add("Result", 90);
-            colMsg = log.Columns.Add("Details", 400);
-            log.Resize += delegate { colMsg.Width = Math.Max(200, log.ClientSize.Width - 210); };
-            lt.Controls.Add(log, 0, 2);
-            logCard.Controls.Add(lt);
+            activity = new ActivityPanel { Dock = DockStyle.Fill };
 
             root.Controls.Add(left, 0, 1);
-            root.Controls.Add(logCard, 1, 1);
+            root.Controls.Add(activity, 1, 1);
             Controls.Add(root);
 
             UpdateButtons();
@@ -175,7 +149,7 @@ namespace main
             txtClient.Clear();
             txtBarcode.Clear();
             ShowBorrower("?", Theme.BorderStrong, "No borrower selected", Theme.Muted, null, true);
-            log.Items.Clear();
+            activity.ShowToday();
             btnPayFines.Visible = false;
             UpdateButtons();
         }
@@ -338,11 +312,7 @@ namespace main
 
         private void AddLog(bool ok, string message)
         {
-            var item = new ListViewItem(DateTime.Now.ToString("hh:mm:ss tt"));
-            item.SubItems.Add(ok ? "Success" : "Failed");
-            item.SubItems.Add(message);
-            item.ForeColor = ok ? Theme.Success : Theme.Danger;
-            log.Items.Insert(0, item);
+            activity.ShowMessage(ok, message);
         }
     }
 }
