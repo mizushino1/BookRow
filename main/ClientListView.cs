@@ -185,6 +185,7 @@ namespace main
                 dt.Columns.Add("Type", typeof(string));
                 dt.Columns.Add("Gender", typeof(string));
                 dt.Columns.Add("Age", typeof(int));
+                dt.Columns.Add("Birthdate", typeof(DateTime));
                 dt.Columns.Add("Contact", typeof(string));
                 dt.Columns.Add("Email", typeof(string));
                 dt.Columns.Add("Date Subscribed", typeof(DateTime));
@@ -207,6 +208,7 @@ namespace main
                         ClientInfo.TypeLabel(type),
                         gender,
                         age.HasValue ? (object)age.Value : DBNull.Value,
+                        birth.HasValue ? (object)birth.Value.Date : DBNull.Value,
                         r["Contact"] == DBNull.Value ? "" : Convert.ToString(r["Contact"]),
                         r["Email"] == DBNull.Value ? "" : Convert.ToString(r["Email"]),
                         Convert.ToDateTime(r["Subscribed"]),
@@ -231,6 +233,8 @@ namespace main
                 grid.Columns["Type"].FillWeight = 55;
                 grid.Columns["Gender"].FillWeight = 55;
                 grid.Columns["Age"].FillWeight = 35;
+                grid.Columns["Birthdate"].FillWeight = 70;
+                grid.Columns["Birthdate"].DefaultCellStyle.Format = "MMM dd, yyyy";
                 grid.Columns["Contact"].FillWeight = 75;
                 grid.Columns["Email"].FillWeight = 120;
                 grid.Columns["Date Subscribed"].FillWeight = 75;
