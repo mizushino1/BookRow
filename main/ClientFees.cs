@@ -32,7 +32,7 @@ namespace main
     public class FeePaymentResult
     {
         public int PaymentId;
-        public string ClientCode, ClientName, PaymentType, ServedBy, PaymentMethod, PaymentReference, CardBrand;
+        public string ClientCode, ClientName, PaymentType, ServedBy, PaymentMethod;
         public PaymentBreakdown Breakdown;
         public decimal Tendered, ChangeGiven;
         public DateTime PaidOn;
@@ -42,12 +42,9 @@ namespace main
     // Charges a flat, VAT-inclusive fee (registration or renewal) and records it in the payments table.
     public class ClientFeeService
     {
-        public FeePaymentResult Charge(string clientCode, string clientName, string paymentType, int accountId, string method, decimal tendered, string reference, string cardBrand)
+        public FeePaymentResult Charge(string clientCode, string clientName, string paymentType, int accountId, string method, decimal tendered)
         {
             if (Array.IndexOf(PaymentService.Methods, method) < 0) throw new InvalidOperationException("Choose a payment method.");
-            PaymentService.CheckDetails(method, reference, cardBrand);
-            string refValue = (method == "GCash" || method == "Card") ? reference : null;
-            string brandValue = method == "Card" ? cardBrand : null;
             decimal fee = ClientFees.For(paymentType);
             var b = PaymentCalc.ComputeInclusive(fee);
             decimal received = method == "Cash" ? tendered : b.Total;
@@ -57,12 +54,10 @@ namespace main
             using (var cmd = new NpgsqlCommand(
                 @"INSERT INTO payments (loan_id, client_code, payment_type, account_id, payment_amount, status,
                                          date_created, date_paid, fine_amount, borrow_fee, discount_type, discount_rate,
-                                         discount_amount, vat_rate, vat_amount, total_paid, amount_tendered, change_given, payment_method,
-                                         payment_reference, card_brand)
+                                         discount_amount, vat_rate, vat_amount, total_paid, amount_tendered, change_given, payment_method)
                   VALUES (NULL, @cc, @pt, @acc, @tot, 'paid',
                           CURRENT_DATE, CURRENT_DATE, 0, @fee, NULL, 0,
-                          0, @vr, @va, @tot, @ten, @chg, @pm,
-                          @pref, @cb)
+                          0, @vr, @va, @tot, @ten, @chg, @pm)
                   RETURNING payment_id", conn))
             {
                 cmd.Parameters.AddWithValue("cc", clientCode);
@@ -75,8 +70,6 @@ namespace main
                 cmd.Parameters.AddWithValue("ten", received);
                 cmd.Parameters.AddWithValue("chg", received - b.Total);
                 cmd.Parameters.AddWithValue("pm", method);
-                cmd.Parameters.AddWithValue("pref", refValue == null ? (object)DBNull.Value : refValue);
-                cmd.Parameters.AddWithValue("cb", brandValue == null ? (object)DBNull.Value : brandValue);
                 int id = Convert.ToInt32(cmd.ExecuteScalar());
 
                 string servedBy = "";
@@ -95,8 +88,6 @@ namespace main
                     PaymentType = paymentType,
                     ServedBy = servedBy,
                     PaymentMethod = method,
-                    PaymentReference = refValue,
-                    CardBrand = brandValue,
                     Breakdown = b,
                     Tendered = received,
                     ChangeGiven = received - b.Total,
@@ -114,7 +105,6 @@ namespace main
         private readonly ClientFeeService _svc = new ClientFeeService();
         private SelectBox cboMethod;
         private InputBox txtTendered;
-        private readonly PaymentDetails _details = new PaymentDetails();
         private Label capTendered, nChange;
         private Label vFee, vVat, vTotal, vChange;
         private AlertLabel lblError;
@@ -123,16 +113,16 @@ namespace main
         public FeePaymentResult Result { get; private set; }
 
         public FeePaymentForm(string clientCode, string clientName, string paymentType, int accountId)
-            : base("Collect " + ClientFees.Label(paymentType).ToLowerInvariant() + " fee", 440, 720)
+            : base("Collect " + ClientFees.Label(paymentType).ToLowerInvariant() + " fee", 440, 560)
         {
             _clientCode = clientCode;
             _clientName = clientName;
             _paymentType = paymentType;
             _accountId = accountId;
 
-            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10 + PaymentDetails.RowsNeeded, Padding = new Padding(32, 26, 32, 22) };
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10, Padding = new Padding(32, 26, 32, 22) };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            for (int i = 0; i < 10 + PaymentDetails.RowsNeeded; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int i = 0; i < 10; i++) t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             var detail = new Label
             {
@@ -148,7 +138,6 @@ namespace main
             cboMethod.Items.AddRange(PaymentService.Methods);
             cboMethod.SelectedIndex = 0;
             txtTendered = Field("Amount received");
-            txtTendered.NumbersOnly = true; txtTendered.AllowDecimal = true; txtTendered.MaxLength = 9;
             capTendered = Theme.Caption("Cash received");
 
             var g = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 14, 0, 0) };
@@ -171,8 +160,7 @@ namespace main
             buttons.Controls.Add(btnSave);
             buttons.Controls.Add(btnCancel);
 
-            cboMethod.SelectedIndexChanged += delegate { Recalc(); FocusPaymentField(); };
-            _details.SubmitOnEnter(Confirm);
+            cboMethod.SelectedIndexChanged += delegate { Recalc(); if (txtTendered.Visible) txtTendered.Focus(); };
             txtTendered.TextChanged += delegate { Recalc(); };
             EnterTo(txtTendered, Confirm);
 
@@ -183,7 +171,6 @@ namespace main
             t.Controls.Add(cboMethod, 0, r++);
             t.Controls.Add(capTendered, 0, r++);
             t.Controls.Add(txtTendered, 0, r++);
-            _details.AddTo(t, ref r);
             t.Controls.Add(g, 0, r++);
             t.Controls.Add(lblError, 0, r++);
             t.Controls.Add(buttons, 0, r++);
@@ -218,7 +205,7 @@ namespace main
 
         private static bool TryMoney(string s, out decimal v)
         {
-            return decimal.TryParse((s ?? "").Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out v) && v >= 0;   // the box only accepts digits and one "."
+            return decimal.TryParse((s ?? "").Trim(), NumberStyles.Number, CultureInfo.CurrentCulture, out v) && v >= 0;
         }
 
         private void Recalc()
@@ -230,7 +217,6 @@ namespace main
             vTotal.Text = Money(_b.Total);
 
             bool cash = (cboMethod.SelectedItem as string) == "Cash";
-            _details.Show(cboMethod.SelectedItem as string);
             capTendered.Visible = txtTendered.Visible = nChange.Visible = vChange.Visible = cash;
             if (cash)
             {
@@ -238,12 +224,6 @@ namespace main
                 if (TryMoney(txtTendered.Text, out got) && got >= _b.Total) { vChange.Text = Money(got - _b.Total); vChange.ForeColor = Theme.Text; }
                 else { vChange.Text = "—"; vChange.ForeColor = Theme.Muted; }
             }
-        }
-
-        private void FocusPaymentField()
-        {
-            string m = cboMethod.SelectedItem as string;
-            if (m == "Cash") txtTendered.Focus(); else _details.FocusFor(m);
         }
 
         private void Confirm()
@@ -259,13 +239,9 @@ namespace main
                 { lblError.ShowMessage("The cash received is less than the total of " + Money(_b.Total) + ".", false); return; }
             }
 
-            string reference, brand;
-            string detailError = _details.Validate(method, out reference, out brand);
-            if (detailError != null) { lblError.ShowMessage(detailError, false); return; }
-
             try
             {
-                Result = _svc.Charge(_clientCode, _clientName, _paymentType, _accountId, method, received, reference, brand);
+                Result = _svc.Charge(_clientCode, _clientName, _paymentType, _accountId, method, received);
                 DialogResult = DialogResult.OK;
                 Close();
             }
@@ -336,10 +312,6 @@ namespace main
                 y += tb + (int)(10 * s);
 
                 y = Row(g, "Payment", d.PaymentMethod, fLabel, fValue, w, pad, y, s);
-                if (d.PaymentMethod == "GCash" && !string.IsNullOrEmpty(d.PaymentReference))
-                    y = Row(g, "GCash no.", PaymentService.MaskGcash(d.PaymentReference), fLabel, fValue, w, pad, y, s);
-                if (d.PaymentMethod == "Card" && !string.IsNullOrEmpty(d.PaymentReference))
-                    y = Row(g, "Card", d.CardBrand + "  ****" + d.PaymentReference, fLabel, fValue, w, pad, y, s);
                 if (d.PaymentMethod == "Cash")
                 {
                     y = Row(g, "Cash received", d.Tendered.ToString("N2"), fLabel, fValue, w, pad, y, s);

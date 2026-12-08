@@ -22,7 +22,7 @@ namespace main
         // Filled in once the fine has been paid.
         public bool Paid;
         public decimal BorrowFee;
-        public string DiscountType, PaymentMethod, PaymentReference, CardBrand;
+        public string DiscountType, PaymentMethod;
         public decimal FineBase, DiscountRate, DiscountAmount, VatRate, VatAmount, TotalPaid, Tendered, ChangeGiven;   // rates are percents
 
         public string ReceiptNo { get { return "L" + LoanId.ToString("D6"); } }
@@ -80,7 +80,7 @@ LIMIT 1";
                 {
                     using (var cmd = new NpgsqlCommand(
                         @"SELECT fine_amount, discount_type, discount_rate, discount_amount, vat_rate, vat_amount,
-                                 total_paid, amount_tendered, change_given, payment_method, borrow_fee, payment_reference, card_brand
+                                 total_paid, amount_tendered, change_given, payment_method, borrow_fee
                           FROM payments WHERE loan_id = @l AND status = 'paid' ORDER BY payment_id DESC LIMIT 1", conn))
                     {
                         cmd.Parameters.AddWithValue("l", d.LoanId);
@@ -100,8 +100,6 @@ LIMIT 1";
                                 d.ChangeGiven = pr.IsDBNull(8) ? 0m : pr.GetDecimal(8);
                                 d.PaymentMethod = pr.IsDBNull(9) ? null : pr.GetString(9);
                                 d.BorrowFee = pr.IsDBNull(10) ? 0m : pr.GetDecimal(10);
-                                d.PaymentReference = pr.IsDBNull(11) ? null : pr.GetString(11);
-                                d.CardBrand = pr.IsDBNull(12) ? null : pr.GetString(12);
                             }
                         }
                     }
@@ -181,9 +179,8 @@ LIMIT 1";
 
                 if (d.IsReturn && d.Paid)
                 {
-                    // payment breakdown: fee, VAT, fine, discount, total, how it was paid
+                    // payment breakdown: fine, discount, VAT, total, how it was paid
                     y = Row(g, "Borrowing fee", d.BorrowFee.ToString("N2"), fLabel, fValue, w, pad, y, s);
-                    y = Row(g, "VAT " + d.VatRate.ToString("0.##") + "%", d.VatAmount.ToString("N2"), fLabel, fValue, w, pad, y, s);
                     if (d.FineBase > 0)
                         y = Row(g, "Overdue fine", d.FineBase.ToString("N2"), fLabel, fValue, w, pad, y, s);
                     if (d.DiscountAmount > 0)
@@ -191,6 +188,7 @@ LIMIT 1";
                         y = Row(g, "Discount type", d.DiscountType, fLabel, fValue, w, pad, y, s);
                         y = Row(g, "Discount " + d.DiscountRate.ToString("0.##") + "%", "-" + d.DiscountAmount.ToString("N2"), fLabel, fValue, w, pad, y, s);
                     }
+                    y = Row(g, "VAT " + d.VatRate.ToString("0.##") + "%", d.VatAmount.ToString("N2"), fLabel, fValue, w, pad, y, s);
 
                     int tb = (int)(34 * s);
                     y += (int)(4 * s);
@@ -202,10 +200,6 @@ LIMIT 1";
                     y += tb + (int)(10 * s);
 
                     y = Row(g, "Payment", d.PaymentMethod, fLabel, fValue, w, pad, y, s);
-                    if (d.PaymentMethod == "GCash" && !string.IsNullOrEmpty(d.PaymentReference))
-                        y = Row(g, "GCash no.", PaymentService.MaskGcash(d.PaymentReference), fLabel, fValue, w, pad, y, s);
-                    if (d.PaymentMethod == "Card" && !string.IsNullOrEmpty(d.PaymentReference))
-                        y = Row(g, "Card", d.CardBrand + "  ****" + d.PaymentReference, fLabel, fValue, w, pad, y, s);
                     if (d.PaymentMethod == "Cash")
                     {
                         y = Row(g, "Cash received", d.Tendered.ToString("N2"), fLabel, fValue, w, pad, y, s);

@@ -199,8 +199,7 @@ namespace main
             _tb.ForeColor = Theme.Text;
             _tb.GotFocus += delegate { _focus.To(1f); };
             _tb.LostFocus += delegate { _focus.To(0f); };
-            _tb.TextChanged += (s, e) => { if (_numbersOnly && !_sanitizing && Sanitize()) return; OnTextChanged(e); };
-            _tb.KeyPress += OnInnerKeyPress;
+            _tb.TextChanged += (s, e) => OnTextChanged(e);
             _tb.MouseEnter += delegate { UpdateHover(); };
             _tb.MouseLeave += delegate { UpdateHover(); };
             Controls.Add(_tb);
@@ -214,44 +213,6 @@ namespace main
         public override string Text { get { return _tb.Text; } set { _tb.Text = value; } }
         public bool UseSystemPasswordChar { get { return _tb.UseSystemPasswordChar; } set { _tb.UseSystemPasswordChar = value; } }
         public int MaxLength { get { return _tb.MaxLength; } set { _tb.MaxLength = value; } }
-
-        // NumbersOnly: the box only accepts the digits 0-9 (typing and pasting). AllowDecimal also allows one "." with up to 2 decimals.
-        private bool _numbersOnly, _allowDecimal, _sanitizing;
-        public bool NumbersOnly { get { return _numbersOnly; } set { _numbersOnly = value; } }
-        public bool AllowDecimal { get { return _allowDecimal; } set { _allowDecimal = value; } }
-
-        private void OnInnerKeyPress(object sender, KeyPressEventArgs e)
-        {
-            if (!_numbersOnly || char.IsControl(e.KeyChar)) return;
-            char ch = e.KeyChar;
-            if (ch >= '0' && ch <= '9') return;
-            if (ch == '.' && _allowDecimal && (_tb.Text.IndexOf('.') < 0 || _tb.SelectedText.IndexOf('.') >= 0)) return;
-            e.Handled = true;
-        }
-
-        // Strips anything that isn't allowed (for example pasted text). Returns true when it changed the text.
-        private bool Sanitize()
-        {
-            string t = _tb.Text;
-            var sb = new System.Text.StringBuilder();
-            bool dot = false; int decimals = 0;
-            foreach (char ch in t)
-            {
-                if (ch >= '0' && ch <= '9')
-                {
-                    if (dot) { if (decimals >= 2) continue; decimals++; }
-                    sb.Append(ch);
-                }
-                else if (ch == '.' && _allowDecimal && !dot) { dot = true; sb.Append(ch); }
-            }
-            string clean = sb.ToString();
-            if (clean == t) return false;
-            int pos = _tb.SelectionStart - (t.Length - clean.Length);
-            _sanitizing = true;
-            try { _tb.Text = clean; _tb.SelectionStart = Math.Max(0, Math.Min(pos, clean.Length)); }
-            finally { _sanitizing = false; }
-            return true;
-        }
         public void SetPlaceholder(string text) { Theme.Placeholder(_tb, text); }
         public void Clear() { _tb.Clear(); }
         public void SelectAll() { _tb.SelectAll(); }
@@ -559,16 +520,11 @@ namespace main
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
 
-            // Measure "BookRow" as one word and "Row" on its own; "Row" starts where the full word minus "Row" ends.
-            // (Measuring "Book" alone adds trailing padding, which left a visible gap between the two words.)
-            const TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
-            var huge = new Size(int.MaxValue, Height);
-            int fullW = TextRenderer.MeasureText(g, "BookRow", Theme.Brand, huge, flags).Width;
-            int rowW = TextRenderer.MeasureText(g, "Row", Theme.Brand, huge, flags).Width;
-            int rowX = 44 + fullW - rowW;
-
-            TextRenderer.DrawText(g, "Book", Theme.Brand, new Rectangle(44, 0, Width - 44, Height), TextColor, flags);
-            TextRenderer.DrawText(g, "Row", Theme.Brand, new Rectangle(rowX, 0, Math.Max(1, Width - rowX), Height), Theme.Primary, flags);
+            TextRenderer.DrawText(g, "Book", Theme.Brand, new Rectangle(44, 0, Width - 44, Height), TextColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            Size bookSize = TextRenderer.MeasureText("Book", Theme.Brand, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, "Row", Theme.Brand, new Rectangle(44 + bookSize.Width, 0, Width - 44 - bookSize.Width, Height), Theme.Primary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
     }
 
