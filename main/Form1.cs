@@ -158,6 +158,8 @@ namespace main
             _account = account;
             circView.AccountId = account.Id;
             adminView.CurrentAccountId = account.Id;
+            registerView.AccountId = account.Id;
+            clientsView.AccountId = account.Id;
             searchView.IsAdmin = account.IsAdmin;
             searchView.IsStaff = true;          // any logged-in librarian or admin
             userAvatar.Initial = account.Username;
@@ -172,6 +174,8 @@ namespace main
             _account = null;
             circView.AccountId = 0;
             adminView.CurrentAccountId = 0;
+            registerView.AccountId = 0;
+            clientsView.AccountId = 0;
             searchView.IsAdmin = false;
             searchView.IsStaff = false;
             circView.Reset();

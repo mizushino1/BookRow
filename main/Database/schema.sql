@@ -97,14 +97,16 @@ CREATE UNIQUE INDEX ux_loans_one_active_per_copy ON loans(copy_id) WHERE date_re
 -- Payments now only hold payment data; names/subscription fields already live in clients.
 CREATE TABLE payments (
     payment_id      SERIAL PRIMARY KEY,
-    loan_id         INT NOT NULL REFERENCES loans(loan_id),
+    loan_id         INT REFERENCES loans(loan_id),    -- NULL for a registration/renewal payment
+    client_code     VARCHAR(20) REFERENCES clients(client_code),  -- set for a registration/renewal payment
+    payment_type    VARCHAR(20) NOT NULL DEFAULT 'loan' CHECK (payment_type IN ('loan','registration','renewal')),
     account_id      INT REFERENCES accounts(account_id),
     payment_amount  NUMERIC(10,2) NOT NULL,          -- pending: the fine; once paid: the total collected
     status          VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid')),
     date_created    DATE NOT NULL DEFAULT CURRENT_DATE,
     date_paid       DATE,
     fine_amount     NUMERIC(10,2),                   -- the original fine, before discount and VAT
-	borrow_fee      NUMERIC(10,2) NOT NULL DEFAULT 0,
+	borrow_fee      NUMERIC(10,2) NOT NULL DEFAULT 0, -- for registration/renewal rows, the fee net of VAT
     discount_type   VARCHAR(40),                     -- e.g. 'Senior Citizen', NULL if none
     discount_rate   NUMERIC(5,2)  NOT NULL DEFAULT 0,   -- percent, e.g. 20.00
     discount_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
@@ -113,8 +115,12 @@ CREATE TABLE payments (
     total_paid      NUMERIC(10,2),                   -- fine - discount + VAT
     amount_tendered NUMERIC(10,2),                   -- cash received (equals total_paid for GCash/Card)
     change_given    NUMERIC(10,2),
-    payment_method  VARCHAR(20)                      -- Cash, GCash or Card
+    payment_method  VARCHAR(20),                     -- Cash, GCash or Card
+    CHECK ((payment_type = 'loan' AND loan_id IS NOT NULL)
+           OR (payment_type IN ('registration','renewal') AND client_code IS NOT NULL))
 );
+
+CREATE INDEX ix_payments_client ON payments (client_code);
 
 CREATE INDEX ix_books_title ON books (lower(title));
 CREATE INDEX ix_copies_book ON copies (book_code);

@@ -10,6 +10,8 @@ namespace main
     {
         public event Action<string> ClientRegistered;
 
+        public int AccountId { get; set; }
+
         private readonly ClientService _clients = new ClientService();
         private InputBox txtCode, txtFirst, txtLast, txtContact, txtEmail, txtBirth;
         private SelectBox cboGender, cboType;
@@ -226,15 +228,44 @@ namespace main
                                       (c != null ? "   (valid until " + c.ExpirationDate.ToString("MMM dd, yyyy") + ")" : "") +
                                       (c != null && PaymentCalc.DiscountFor(c.Birthdate, c.ClientType).Rate > 0 ? "   [" + PaymentCalc.DiscountFor(c.Birthdate, c.ClientType).Name + " discount]" : "") + photoNote, true);
 
+                string fullName = txtFirst.Text.Trim() + " " + txtLast.Text.Trim();
                 txtCode.Clear(); txtFirst.Clear(); txtLast.Clear(); txtContact.Clear(); txtEmail.Clear();
                 cboGender.SelectedIndex = -1;
                 txtBirth.Clear(); cboType.SelectedIndex = 0;
                 ClearPhoto(); tgConsent.Checked = false;
                 txtCode.Focus();
                 if (ClientRegistered != null) ClientRegistered(saved);
+
+                CollectRegistrationFee(saved, fullName);
+                if (c != null) OfferToPrintCard(c);
             }
             catch (InvalidOperationException ex) { lblResult.ShowMessage(ex.Message, false); }
             catch (Exception ex) { lblResult.ShowMessage("Registration failed: " + ex.Message, false); }
+        }
+
+        // Charges the (non-discounted, VAT-inclusive) registration fee right after signing the client up.
+        private void CollectRegistrationFee(string clientCode, string clientName)
+        {
+            using (var pay = new FeePaymentForm(clientCode, clientName, "registration", AccountId))
+            {
+                if (pay.ShowDialog(FindForm()) == DialogResult.OK && pay.Result != null)
+                {
+                    using (var receipt = new FeeReceiptForm(pay.Result)) receipt.ShowDialog(FindForm());
+                }
+                else
+                {
+                    MessageBox.Show("The registration fee was not collected. You can collect it later from the Clients tab.", "BookRow");
+                }
+            }
+        }
+
+        private void OfferToPrintCard(Client c)
+        {
+            var r = MessageBox.Show("Print this client's library card now?", "BookRow", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (r == DialogResult.Yes)
+            {
+                using (var card = new ClientCardForm(c)) card.ShowDialog(FindForm());
+            }
         }
     }
 }

@@ -33,6 +33,8 @@ namespace main
     // Librarian: list of registered clients. Searchable, filterable, sortable; double-click for full details and photo.
     public class ClientListView : UserControl
     {
+        public int AccountId { get; set; }
+
         private readonly ClientService _clients = new ClientService();
         private InputBox txtKeyword;
         private SelectBox cboType, cboGender, cboStatus;
@@ -261,19 +263,31 @@ namespace main
                     RunSearch();
                     return;
                 }
-                using (var f = new ClientDetailsForm(c)) f.ShowDialog(FindForm());
+                using (var f = new ClientDetailsForm(c, AccountId)) f.ShowDialog(FindForm());
+                RunSearch();   // the status, type or expiration may have changed
             }
             catch (Exception ex) { MessageBox.Show("Could not load client details: " + ex.Message, "BookRow"); }
         }
     }
 
     // Full details of one client, with the photo when one was uploaded.
+    // The status and client type can be changed and saved here, the subscription can be renewed
+    // (which charges the renewal fee), and the client's library card can be reprinted.
     public class ClientDetailsForm : ModalForm
     {
+        private readonly ClientService _clients = new ClientService();
         private readonly Image _photo;
+        private Client _c;
+        private readonly int _accountId;
 
-        public ClientDetailsForm(Client c) : base("Client details", 780, 560)
+        private Label pill, lblExpires;
+        private SelectBox cboStatus, cboType;
+        private AlertLabel lblMsg;
+
+        public ClientDetailsForm(Client c, int accountId) : base("Client details", 820, 600)
         {
+            _c = c;
+            _accountId = accountId;
             _photo = ClientPhotos.Load(c.ClientCode);
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(32, 28, 32, 24) };
@@ -289,29 +303,18 @@ namespace main
                 photoHost.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "No photo\non file", TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, Font = Theme.Heading });
 
             // ---- details ----
-            var d = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 16, AutoScroll = true };
+            var d = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 18, AutoScroll = true };
             d.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150F));
             d.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            for (int i = 0; i < 16; i++) d.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int i = 0; i < 18; i++) d.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            bool valid = c.IsSubscriptionValid;
             var name = new Label { Text = c.FullName, Font = Theme.Title, ForeColor = Theme.Text, AutoSize = true, MaximumSize = new Size(440, 0), Margin = new Padding(0, 0, 0, 6) };
-            var pill = new Label
-            {
-                Text = valid ? "Active subscription" : "Not valid (" + ClientInfo.Capitalize(c.Status) + ")",
-                Font = Theme.Semibold,
-                ForeColor = valid ? Theme.Success : Theme.Danger,
-                BackColor = valid ? Theme.SuccessSoft : Theme.DangerSoft,
-                Padding = new Padding(12, 5, 12, 5),
-                AutoSize = true,
-                Margin = new Padding(0, 0, 0, 14)
-            };
+            pill = new Label { Font = Theme.Semibold, Padding = new Padding(12, 5, 12, 5), AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
             d.Controls.Add(name, 0, 0); d.SetColumnSpan(name, 2);
             d.Controls.Add(pill, 0, 1); d.SetColumnSpan(pill, 2);
 
             int r = 2;
             Row(d, ref r, "Client code", c.ClientCode);
-            Row(d, ref r, "Client type", ClientInfo.TypeLabel(c.ClientType));
             Row(d, ref r, "Gender", c.Gender);
             int? age = ClientInfo.AgeOf(c.Birthdate);
             Row(d, ref r, "Age", age.HasValue ? age.Value + " years old" : null);
@@ -319,19 +322,105 @@ namespace main
             Row(d, ref r, "Contact number", c.ContactNumber);
             Row(d, ref r, "Email", c.Email);
             Row(d, ref r, "Date subscribed", c.DateSubscribed.ToString("MMM dd, yyyy"));
-            Row(d, ref r, "Expires", c.ExpirationDate.ToString("MMM dd, yyyy"));
-            var disc = PaymentCalc.DiscountFor(c.Birthdate, c.ClientType);
-            Row(d, ref r, "Discount", disc.Rate > 0 ? disc.Name + " (" + (disc.Rate * 100m).ToString("0.##") + "%)" : "None");
 
-            var btnClose = new RButton("Close", BtnKind.Secondary) { MinimumSize = new Size(100, 46), Margin = new Padding(0, 18, 0, 0) };
-            btnClose.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            d.Controls.Add(btnClose, 0, r); d.SetColumnSpan(btnClose, 2);
+            d.Controls.Add(new Label { Text = "Expires", Font = Theme.Base, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 6, 0, 6) }, 0, r);
+            lblExpires = new Label { Text = c.ExpirationDate.ToString("MMM dd, yyyy"), Font = Theme.Semibold, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 6, 0, 6) };
+            d.Controls.Add(lblExpires, 1, r); r++;
+
+            // ---- editable: status & client type ----
+            d.Controls.Add(new Label { Text = "Status", Font = Theme.Base, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 6, 0, 6) }, 0, r);
+            cboStatus = new SelectBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 3, 0, 3) };
+            foreach (var s in ClientService.Statuses) cboStatus.Items.Add(ClientInfo.Capitalize(s));
+            cboStatus.SelectedIndex = Math.Max(0, Array.IndexOf(ClientService.Statuses, c.Status));
+            d.Controls.Add(cboStatus, 1, r); r++;
+
+            d.Controls.Add(new Label { Text = "Client type", Font = Theme.Base, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 6, 0, 6) }, 0, r);
+            cboType = new SelectBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 3, 0, 3) };
+            foreach (var t in ClientService.TypeLabels) cboType.Items.Add(t);
+            cboType.SelectedIndex = Math.Max(0, Array.IndexOf(ClientService.Types, c.ClientType));
+            d.Controls.Add(cboType, 1, r); r++;
+
+            var typeNote = new Label
+            {
+                Text = "Senior citizens get their discount automatically from the birthdate; choose Student or PWD here for those discounts.",
+                Font = Theme.Small,
+                ForeColor = Theme.Muted,
+                AutoSize = true,
+                MaximumSize = new Size(360, 0),
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            d.Controls.Add(typeNote, 0, r); d.SetColumnSpan(typeNote, 2); r++;
+
+            lblMsg = new AlertLabel { MaximumSize = new Size(380, 0) };
+            d.Controls.Add(lblMsg, 0, r); d.SetColumnSpan(lblMsg, 2); r++;
+
+            var btnSave = new RButton("Save changes", BtnKind.Primary) { MinimumSize = new Size(140, 44), Margin = new Padding(0, 10, 10, 0) };
+            btnSave.Click += delegate { SaveChanges(); };
+            var btnRenew = new RButton("Renew subscription (₱" + ClientFees.RenewalFee.ToString("0.##") + ")", BtnKind.Secondary) { MinimumSize = new Size(210, 44), Margin = new Padding(0, 10, 10, 0) };
+            btnRenew.Click += delegate { Renew(); };
+            var btnCard = new RButton("Print ID card", BtnKind.Secondary) { MinimumSize = new Size(140, 44), Margin = new Padding(0, 10, 10, 0) };
+            btnCard.Click += delegate { using (var card = new ClientCardForm(_c)) card.ShowDialog(this); };
+            var btnClose = new RButton("Close", BtnKind.Ghost) { MinimumSize = new Size(100, 44), Margin = new Padding(0, 10, 0, 0) };
+            btnClose.Click += delegate { DialogResult = DialogResult.OK; Close(); };
+
+            var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 0) };
+            buttons.Controls.Add(btnSave);
+            buttons.Controls.Add(btnRenew);
+            buttons.Controls.Add(btnCard);
+            buttons.Controls.Add(btnClose);
+            d.Controls.Add(buttons, 0, r); d.SetColumnSpan(buttons, 2);
 
             root.Controls.Add(photoHost, 0, 0);
             root.Controls.Add(d, 1, 0);
             Controls.Add(root);
 
+            RefreshPill();
             FormClosed += delegate { if (_photo != null) _photo.Dispose(); };
+        }
+
+        private void RefreshPill()
+        {
+            bool valid = _c.IsSubscriptionValid;
+            pill.Text = valid ? "Active subscription" : "Not valid (" + ClientInfo.Capitalize(_c.Status) + ")";
+            pill.ForeColor = valid ? Theme.Success : Theme.Danger;
+            pill.BackColor = valid ? Theme.SuccessSoft : Theme.DangerSoft;
+        }
+
+        private void SaveChanges()
+        {
+            lblMsg.Clear();
+            try
+            {
+                _c.Status = ClientService.Statuses[cboStatus.SelectedIndex];
+                _c.ClientType = ClientService.Types[cboType.SelectedIndex];
+                _clients.Update(_c);
+                _c = _clients.FindByCode(_c.ClientCode) ?? _c;
+                RefreshPill();
+                lblMsg.ShowMessage("Saved.", true);
+            }
+            catch (InvalidOperationException ex) { lblMsg.ShowMessage(ex.Message, false); }
+            catch (Exception ex) { lblMsg.ShowMessage("Could not save: " + ex.Message, false); }
+        }
+
+        private void Renew()
+        {
+            lblMsg.Clear();
+            using (var pay = new FeePaymentForm(_c.ClientCode, _c.FullName, "renewal", _accountId))
+            {
+                if (pay.ShowDialog(this) != DialogResult.OK || pay.Result == null) return;
+                try
+                {
+                    DateTime newExpiry = _clients.Renew(_c.ClientCode);
+                    _c = _clients.FindByCode(_c.ClientCode) ?? _c;
+                    lblExpires.Text = newExpiry.ToString("MMM dd, yyyy");
+                    cboStatus.SelectedIndex = Math.Max(0, Array.IndexOf(ClientService.Statuses, _c.Status));
+                    RefreshPill();
+                    using (var receipt = new FeeReceiptForm(pay.Result)) receipt.ShowDialog(this);
+                    lblMsg.ShowMessage("Renewed until " + newExpiry.ToString("MMM dd, yyyy") + ".", true);
+                }
+                catch (InvalidOperationException ex) { lblMsg.ShowMessage("Payment was collected, but the renewal failed: " + ex.Message, false); }
+                catch (Exception ex) { lblMsg.ShowMessage("Payment was collected, but the renewal failed: " + ex.Message, false); }
+            }
         }
 
         private static void Row(TableLayoutPanel d, ref int r, string caption, string value)

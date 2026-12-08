@@ -473,6 +473,23 @@ namespace main
     {
         public Color TextColor = Theme.Text;
 
+        // The BookRow icon ships as an image asset (Assets\bookrow_logo.png, copied next to the .exe)
+        // instead of being drawn with GDI+, so it can carry its own artwork.
+        private static readonly Image _icon = LoadIcon();
+
+        private static Image LoadIcon()
+        {
+            try
+            {
+                string p = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "bookrow_logo.png");
+                if (!System.IO.File.Exists(p)) return null;
+                using (var fs = new System.IO.FileStream(p, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read))
+                using (var img = Image.FromStream(fs))
+                    return new Bitmap(img);
+            }
+            catch { return null; }
+        }
+
         public BrandMark()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
@@ -488,12 +505,25 @@ namespace main
             g.SmoothingMode = SmoothingMode.AntiAlias;
             if (BackColor.A != 0) g.Clear(BackColor);
             var box = new Rectangle(0, 5, 34, 34);
-            using (var path = Theme.RoundedRect(box, 10))
-            using (var br = new LinearGradientBrush(box, Theme.Primary, Color.FromArgb(124, 58, 237), 45f))
-                g.FillPath(br, path);
-            TextRenderer.DrawText(g, "B", Theme.Heading, box, Color.White,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, "BookRow", Theme.Brand, new Rectangle(44, 0, Width - 44, Height), TextColor,
+
+            if (_icon != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(_icon, box);
+            }
+            else
+            {
+                using (var path = Theme.RoundedRect(box, 10))
+                using (var br = new LinearGradientBrush(box, Theme.Primary, Color.FromArgb(124, 58, 237), 45f))
+                    g.FillPath(br, path);
+                TextRenderer.DrawText(g, "B", Theme.Heading, box, Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
+
+            TextRenderer.DrawText(g, "Book", Theme.Brand, new Rectangle(44, 0, Width - 44, Height), TextColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            Size bookSize = TextRenderer.MeasureText("Book", Theme.Brand, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, "Row", Theme.Brand, new Rectangle(44 + bookSize.Width, 0, Width - 44 - bookSize.Width, Height), Theme.Primary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
     }

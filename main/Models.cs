@@ -17,6 +17,8 @@ namespace main
         public string ClientType { get; set; }     // regular, student or pwd (senior citizens are worked out from the birthdate)
 
         public string FullName { get { return FirstName + " " + LastName; } }
+        // "Dela Cruz, Juan" — how the name is shown on the client card
+        public string CardName { get { return LastName + ", " + FirstName; } }
         public bool IsSubscriptionValid { get { return Status == "active" && ExpirationDate.Date >= DateTime.Today; } }
         public bool IsSenior { get { return PaymentCalc.IsSenior(Birthdate); } }
     }

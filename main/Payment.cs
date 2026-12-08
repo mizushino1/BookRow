@@ -63,6 +63,19 @@ namespace main
             b.Total = b.Net + b.Vat;
             return b;
         }
+
+        // For a flat fee that already includes VAT and is never discounted
+        // (client registration and subscription renewal). Backs the VAT out of the total.
+        public static PaymentBreakdown ComputeInclusive(decimal totalInclusiveVat)
+        {
+            var b = new PaymentBreakdown { VatRate = VatRate };
+            b.Total = Round2(totalInclusiveVat);
+            b.Net = Round2(b.Total / (1 + VatRate));
+            b.Vat = b.Total - b.Net;
+            b.BorrowFee = b.Net;
+            b.Subtotal = b.Total;
+            return b;
+        }
     }
 
     // ------------------------------------------------------------------ data

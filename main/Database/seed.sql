@@ -1,7 +1,8 @@
 --------------------------SEEDS-------------------------
 -- =====================================================================
 -- BookRow seed data
--- Run after schema.sql, in the bookrow database:
+-- Run after schema.sql (or after migration_client_fees.sql on an older DB),
+-- in the bookrow database:
 --   psql -U postgres -d bookrow -f seed.sql
 --
 -- Login after running:
@@ -202,8 +203,39 @@ SELECT c.copy_id, 'C0002', a.account_id, CURRENT_DATE - INTERVAL '10 days', CURR
 FROM copies c, accounts a
 WHERE c.barcode = '1000009' AND a.username = 'librarian1';
 
+-- ---------------------------------------------------------------------
+-- Sample registration / renewal payments
+-- Flat ₱50 fee, VAT-inclusive, never discounted (see PaymentCalc.ComputeInclusive):
+--   net = 50 / 1.12 = 44.64,  vat = 50 - 44.64 = 5.36,  total = 50.00
+-- loan_id is NULL here on purpose — these payments are not tied to any loan.
+-- ---------------------------------------------------------------------
+INSERT INTO payments (loan_id, client_code, payment_type, account_id, payment_amount, status,
+                       date_created, date_paid, fine_amount, borrow_fee, discount_type, discount_rate,
+                       discount_amount, vat_rate, vat_amount, total_paid, amount_tendered, change_given, payment_method)
+SELECT NULL, 'C0001', 'registration', a.account_id, 50.00, 'paid',
+       CURRENT_DATE - INTERVAL '2 months', CURRENT_DATE - INTERVAL '2 months', 0, 44.64, NULL, 0,
+       0, 12.00, 5.36, 50.00, 50.00, 0.00, 'Cash'
+FROM accounts a WHERE a.username = 'librarian1';
+
+INSERT INTO payments (loan_id, client_code, payment_type, account_id, payment_amount, status,
+                       date_created, date_paid, fine_amount, borrow_fee, discount_type, discount_rate,
+                       discount_amount, vat_rate, vat_amount, total_paid, amount_tendered, change_given, payment_method)
+SELECT NULL, 'C0002', 'registration', a.account_id, 50.00, 'paid',
+       CURRENT_DATE - INTERVAL '1 month', CURRENT_DATE - INTERVAL '1 month', 0, 44.64, NULL, 0,
+       0, 12.00, 5.36, 50.00, 100.00, 50.00, 'Cash'
+FROM accounts a WHERE a.username = 'librarian1';
+
+INSERT INTO payments (loan_id, client_code, payment_type, account_id, payment_amount, status,
+                       date_created, date_paid, fine_amount, borrow_fee, discount_type, discount_rate,
+                       discount_amount, vat_rate, vat_amount, total_paid, amount_tendered, change_given, payment_method)
+SELECT NULL, 'C0003', 'renewal', a.account_id, 50.00, 'paid',
+       CURRENT_DATE - INTERVAL '14 months', CURRENT_DATE - INTERVAL '14 months', 0, 44.64, NULL, 0,
+       0, 12.00, 5.36, 50.00, 50.00, 0.00, 'GCash'
+FROM accounts a WHERE a.username = 'admin';
+
 -- =====================================================================
 -- Done. Verify with:
---   SELECT COUNT(*) FROM books;   SELECT COUNT(*) FROM copies;
---   SELECT COUNT(*) FROM clients; SELECT COUNT(*) FROM genres;
+--   SELECT COUNT(*) FROM books;    SELECT COUNT(*) FROM copies;
+--   SELECT COUNT(*) FROM clients;  SELECT COUNT(*) FROM genres;
+--   SELECT payment_type, client_code, loan_id, total_paid FROM payments;
 -- =====================================================================
